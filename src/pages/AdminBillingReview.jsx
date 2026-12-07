@@ -1,0 +1,202 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../services/api';
+import { billingTestAvailable } from '../lib/billingTest';
+
+const REASONS = {
+  manual_payment_review: 'Payment needs manual review',
+  cancellation_unconfirmed: 'Cancellation not confirmed',
+  trial_ended_without_verified_paid_period: 'Trial ended without verified payment',
+  paid_period_ended_without_verified_renewal: 'Paid period ended without verified renewal',
+  authorization_deadline_approaching: 'Authorization deadline approaching',
+  authorization_window_missed: 'Authorization window missed; close mandate before retry',
+  mandate_completed_before_paid_access_end: 'Mandate completed; arrange renewal before paid access ends',
+  renewal_mandate_halted: 'Recurring payment mandate halted',
+  renewal_payment_pending: 'Renewal payment pending near paid access end'
+};
+
+function dateLabel(value) {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+}
+
+const ACTION_LABELS = {
+  acknowledged: 'Acknowledged',
+  provider_checked: 'Provider checked',
+  customer_contacted: 'Customer contacted',
+  escalated: 'Escalated'
+};
+
+function FinancialEvidence({ evidence, mandate }) {
+  if (!evidence) return null;
+  if (evidence.scope === 'recorded_subscription_mandates') return <details className="mt-2 rounded-lg border border-line p-2">
+    <summary className="cursor-pointer font-semibold">Payment evidence · {evidence.mandates.length} recorded mandates</summary>
+    <p className="mt-1">{evidence.invoiceCount} invoices inspected across current, earlier and replacement mandates. This snapshot does not confirm financial resolution.</p>
+    {evidence.mandates.map(item => <FinancialEvidence key={item.subscriptionId} evidence={item} mandate={item} />)}
+  </details>;
+  const money = (amount, currency) => new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(amount / 100);
+  return <details className="mt-2 rounded-lg border border-line p-2">
+    <summary className="cursor-pointer font-semibold">Payment evidence · {mandate ? `${mandate.subscriptionId} · ${mandate.status}` : 'current mandate only'}</summary>
+    <p className="mt-1">{evidence.invoiceCount} invoices inspected. {mandate ? 'This section covers the identified mandate.' : 'Earlier mandates are outside this snapshot.'} This check does not confirm resolution.</p>
+    {evidence.paidInvoices?.length ? <div className="mt-2 overflow-x-auto"><table className="w-full text-left">
+      <thead><tr><th className="p-1">Invoice / Payment</th><th className="p-1">Amount</th><th className="p-1">Provider refunded</th><th className="p-1">Local ledger</th></tr></thead>
+      <tbody>{evidence.paidInvoices.map(invoice => <tr key={invoice.invoiceId}>
+        <td className="p-1">{invoice.invoiceId}<br />{invoice.paymentId}</td>
+        <td className="p-1">{money(invoice.amountPaise, invoice.currency)}</td>
+        <td className="p-1">{money(invoice.refundedPaise, invoice.currency)} · {invoice.paymentStatus}</td>
+        <td className="p-1">{{ matches: 'Matches', not_recorded: 'Not recorded', outside_recurring_ledger: 'Outside recurring ledger', mismatch: 'Mismatch' }[invoice.ledgerStatus]}
+          {invoice.ledgerDifferences?.length ? <div>{invoice.ledgerDifferences.map(key => ({
+            payment: 'Payment ID', amount: 'Amount', mandate: 'Mandate', period: 'Billing period'
+          })[key]).filter(Boolean).join(', ')}</div> : null}
+        </td>
+      </tr>)}</tbody>
+    </table></div> : <p className="mt-1">No paid invoices found on this mandate.</p>}
+    {evidence.nonPaidLedgerInvoiceIds?.length ? <p className="mt-1 text-rose-700">Local paid invoices not marked paid by provider: {evidence.nonPaidLedgerInvoiceIds.join(', ')}</p> : null}
+    {evidence.missingProviderInvoiceIds?.length ? <p className="mt-1 text-rose-700">Local invoices absent from provider history: {evidence.missingProviderInvoiceIds.join(', ')}</p> : null}
+  </details>;
+}
+
+function IssueActions({ issue }) {
+  const [actions, setActions] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function loadActions() {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.adminBillingIssueActions(issue.subscriptionId);
+      setActions(result.actions || []);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function record(action) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.recordAdminBillingIssueAction(issue.subscriptionId, issue.reason, action);
+      setActions(current => [result.action, ...(current || []).filter(item => item.id !== result.action.id)]);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="mt-4 border-t border-line pt-3">
+    <p className="text-xs text-muted">Record the action you actually completed. This log does not resolve the issue or change customer access.</p>
+    <div className="mt-2 flex flex-wrap gap-2">
+      {Object.entries(ACTION_LABELS).map(([action, label]) => <button key={action} type="button" disabled={busy} onClick={() => record(action)} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">{action === 'provider_checked' ? 'Check payments and provider' : label}</button>)}
+      <button type="button" disabled={busy} onClick={loadActions} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">View activity</button>
+    </div>
+    {error ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
+    {actions ? <ul className="mt-2 space-y-1 text-xs text-muted">{actions.length ? actions.map(item => <li key={item.id}>{ACTION_LABELS[item.action] || item.action} · {dateLabel(item.created_at)} IST · {item.operator_user_id}{item.provider_evidence ? ` · Provider status: ${item.provider_evidence.status} at ${dateLabel(item.provider_evidence.checkedAt)} IST` : null}<FinancialEvidence evidence={item.provider_evidence?.financial} /></li>) : <li>No actions recorded.</li>}</ul> : null}
+  </div>;
+}
+
+function WalletOrderRecovery({ issue, onRecovered }) {
+  const [orderId, setOrderId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  if (issue.status !== 'intent' || issue.reviewRequired) return null;
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api.recoverWalletRechargeOrder(issue.rechargeId, orderId.trim());
+      setMessage(`Verified order attached. Recharge status: ${result.recharge.status}.`);
+      onRecovered();
+    } catch (error) {
+      setMessage(`Recovery failed: ${error.message}. Recheck the Razorpay order before retrying.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function findOrder() {
+    setBusy(true);
+    setMessage('Searching Razorpay test orders by this recharge receipt…');
+    try {
+      const result = await api.findWalletRechargeOrder(issue.rechargeId);
+      setMessage(`Verified order attached. Recharge status: ${result.recharge.status}.`);
+      onRecovered();
+    } catch (error) {
+      setMessage(`Order lookup could not recover this intent: ${error.message}. Keep it in review; do not create a replacement order.`);
+    } finally { setBusy(false); }
+  }
+  return <form onSubmit={submit} className="mt-3 space-y-2 border-t border-line pt-3">
+    <button type="button" onClick={findOrder} disabled={busy} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{busy ? 'Checking provider…' : 'Find and verify order by receipt'}</button>
+    <label htmlFor={`recover-${issue.rechargeId}`} className="block text-xs font-semibold">Razorpay order ID from provider dashboard</label>
+    <div className="flex flex-wrap gap-2">
+      <input id={`recover-${issue.rechargeId}`} value={orderId} onChange={event => setOrderId(event.target.value)} placeholder="order_…" autoComplete="off" className="min-w-60 flex-1 rounded-lg border border-line px-3 py-2 text-sm" />
+      <button type="submit" disabled={busy || !/^order_[A-Za-z0-9]+$/.test(orderId.trim())} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{busy ? 'Verifying…' : 'Verify and attach order'}</button>
+    </div>
+    <p className="text-xs text-muted">Provider receipt, amount, currency and status must match this recharge. A captured payment may credit the wallet after verification.</p>
+    {message ? <p role="status" className="text-xs">{message}</p> : null}
+  </form>;
+}
+
+export function AdminBillingReview({ isTeviqAdmin }) {
+  const testBillingEnabled = billingTestAvailable();
+  const [state, setState] = useState({ loading: true, issues: [], scanned: 0, truncated: false, error: '' });
+  const [walletState, setWalletState] = useState({ loading: true, issues: [], truncated: false, error: '' });
+  const load = useCallback(async () => {
+    setState(current => ({ ...current, loading: true, error: '' }));
+    setWalletState(current => ({ ...current, loading: true, error: '' }));
+    const [billing, wallet] = await Promise.allSettled([api.adminBillingIssues(), api.adminWalletRechargeIssues()]);
+    if (billing.status === 'fulfilled') setState({ loading: false, issues: billing.value.issues || [], scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
+    else setState(current => ({ ...current, loading: false, error: billing.reason?.message || 'Request failed' }));
+    if (wallet.status === 'fulfilled') setWalletState({ loading: false, issues: wallet.value.issues || [], truncated: Boolean(wallet.value.truncated), error: '' });
+    else setWalletState(current => ({ ...current, loading: false, error: wallet.reason?.message || 'Request failed' }));
+  }, []);
+
+  useEffect(() => { if (isTeviqAdmin && testBillingEnabled) void load(); }, [isTeviqAdmin, testBillingEnabled, load]);
+
+  if (!isTeviqAdmin) return <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">Admin access required.</p>;
+  if (!testBillingEnabled) return <p role="status" className="rounded-2xl border border-line bg-white p-5 text-ink">The billing review queue is available only in the isolated test billing environment.</p>;
+
+  return <section className="space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-600">Test billing operations</p>
+        <h1 className="mt-2 text-3xl font-semibold text-ink">Billing review queue</h1>
+        <p className="mt-2 text-sm text-muted">Read-only exceptions from the isolated subscription test. Refresh after checking the provider and customer history.</p>
+      </div>
+      <button type="button" onClick={load} disabled={state.loading} className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">{state.loading ? 'Checking…' : 'Refresh'}</button>
+    </div>
+    {state.error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Could not load billing issues: {state.error}</p> : null}
+    {state.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Scan reached its 200-subscription limit. This queue is incomplete; use the operator runbook before making a launch decision.</p> : null}
+    {!state.loading && !state.error ? <p role="status" className="text-sm text-muted">{state.issues.length} issues across {state.scanned} scanned subscriptions.</p> : null}
+    {!state.loading && !state.error && !state.truncated && state.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No current billing exceptions in this scan.</p> : null}
+    <div className="space-y-3">
+      {state.issues.map(issue => <article key={`${issue.subscriptionId}:${issue.reason}`} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">{issue.brandId} · {REASONS[issue.reason] || issue.reason}</p>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${issue.severity === 'critical' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>{issue.severity}</span>
+        </div>
+        <p className="mt-2 text-xs text-muted">Provider: {issue.providerStatus} · First scheduled debit: {dateLabel(issue.trialEndsAt)} IST</p>
+        {issue.authorizationDeadlineAt ? <p className="mt-1 text-xs text-muted">Mandate authorization deadline: {dateLabel(issue.authorizationDeadlineAt)} IST</p> : null}
+        {issue.paidUntil ? <p className="mt-1 text-xs text-muted">Verified paid access through: {dateLabel(issue.paidUntil)} IST</p> : null}
+        {issue.cancelRequestedAt ? <p className="mt-1 text-xs text-muted">Cancellation requested: {dateLabel(issue.cancelRequestedAt)} IST</p> : null}
+        <p className="mt-1 break-all text-xs text-muted">Subscription: {issue.subscriptionId}</p>
+        <IssueActions issue={issue} />
+      </article>)}
+    </div>
+    <section className="space-y-3 border-t border-line pt-6" aria-labelledby="wallet-review-heading">
+      <h2 id="wallet-review-heading" className="text-xl font-semibold text-ink">Wallet recharge review</h2>
+      <p className="text-sm text-muted">Read-only recharge exceptions. Confirm payment and wallet ledger evidence with Razorpay before taking any action.</p>
+      {walletState.loading ? <p role="status" className="text-sm text-muted">Checking wallet recharges…</p> : null}
+      {walletState.error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Could not load wallet recharge issues: {walletState.error}</p> : null}
+      {walletState.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Wallet queue reached its scan limit. This list may be incomplete.</p> : null}
+      {!walletState.loading && !walletState.error && walletState.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No wallet recharge exceptions found.</p> : null}
+      {walletState.issues.map(issue => <article key={issue.rechargeId} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
+        <p className="font-semibold">{issue.brandId} · {({ processed_refund_webhook: 'Refund review', provider_order_creation_unresolved: 'Order creation unresolved', payment_pending_over_24h: 'Payment pending over 24 hours' })[issue.reason] || issue.reason || 'Review required'}</p>
+        <p className="mt-2 text-xs text-muted">Status: {issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
+        <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
+        {issue.reviewRequired ? <p className="mt-2 text-xs font-semibold text-rose-700">Manual review required; the UI cannot clear this flag.</p> : null}
+        <WalletOrderRecovery issue={issue} onRecovered={load} />
+      </article>)}
+    </section>
+  </section>;
+}

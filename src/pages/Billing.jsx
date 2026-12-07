@@ -1,45 +1,306 @@
 import { useEffect, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
-let checkoutLoader;
-function loadCheckout() {
- if(window.Razorpay)return Promise.resolve();
- if(!checkoutLoader)checkoutLoader=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='https://checkout.razorpay.com/v1/checkout.js';
-  const fail=()=>{checkoutLoader=null;script.remove();reject(new Error('Checkout could not load. Please retry.'));};
-  script.onload=()=>window.Razorpay?resolve():fail();script.onerror=fail;document.head.appendChild(script);
- });return checkoutLoader;
+import { billingTestAvailable } from '../lib/billingTest';
+import { WalletUsagePanel } from '../components/WalletUsagePanel';
+import { loadCheckout } from '../lib/razorpayCheckout';
+
+export function Billing({ brandId }) {
+  return billingTestAvailable()
+    ? <TrialBilling key={brandId} brandId={brandId} />
+    : <p role="status" className="rounded-2xl border border-line p-5 text-ink">Billing test is unavailable on this site.</p>;
 }
-function date(value){return value?new Date(value).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'})+' IST':'—';}
-export function Billing({brandId}){return <WorkspaceBilling key={brandId} brandId={brandId}/>;}
-function WorkspaceBilling({brandId}){
- const [plans,setPlans]=useState([]),[subscription,setSubscription]=useState(null),[version,setVersion]=useState('');
- const [message,setMessage]=useState('Loading subscription details…'),[busy,setBusy]=useState(false),[consent,setConsent]=useState(false),[confirmCancel,setConfirmCancel]=useState(false);
- const selected=rememberPurchase(window.location.search,sessionStorage);
- useEffect(()=>{let active=true;Promise.all([api.subscriptionPlans(),api.subscriptionStatus(brandId)]).then(([catalog,status])=>{if(active){setPlans(catalog.plans);setVersion(catalog.consentVersion);setSubscription(status.subscription);setMessage('Test mode — no real subscription charges.');}}).catch(e=>{if(active)setMessage(e.message);});return()=>{active=false;};},[brandId]);
- async function refresh(){setBusy(true);try{const data=await api.subscriptionAction(brandId,'refresh');setSubscription(data.subscription);setMessage('Subscription status updated.');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
- async function cancel(){setBusy(true);try{const data=await api.subscriptionAction(brandId,'cancel');setSubscription(data.subscription);setConfirmCancel(false);setMessage(data.subscription.cancelled?'Cancellation confirmed. Access remains until the trial or paid period ends.':'Cancellation pending. Please check status before the charge deadline.');}catch(e){setMessage(e.message);const state=await api.subscriptionStatus(brandId).catch(()=>null);if(state)setSubscription(state.subscription);}finally{setBusy(false);}}
- async function start(planId){setBusy(true);try{await loadCheckout();const data=await api.startSubscription(brandId,planId,version);setSubscription(data.subscription);const s=data.subscription;if(!s.providerSubscriptionId||s.cancelRequested||s.cancelled){setMessage('Subscription setup needs review. Please check status or contact support.');return;}
- new window.Razorpay({key:data.keyId,subscription_id:s.providerSubscriptionId,name:'Teviq trial (test)',description:`First monthly charge after ${date(s.trialEndsAt)}`,handler:refresh,modal:{ondismiss:()=>setMessage('Authorization window closed. Check status; your trial deadline has not changed.')}}).open();
- }catch(e){setMessage(e.message);const state=await api.subscriptionStatus(brandId).catch(()=>null);if(state)setSubscription(state.subscription);}finally{setBusy(false);}}
- return <section className="p-6 space-y-5 max-w-5xl">
- <h1 className="text-2xl font-semibold">Trial and subscription</h1><p role="status" aria-live="polite">{message}</p>
- <p>Start a 72-hour trial and authorize monthly autopay. Cancel before the displayed first-charge deadline if you do not wish to continue. Cancellation must be confirmed; a charge already in progress may require support.</p>
- {subscription?<div className="rounded-xl border p-5 space-y-3">
- <h2 className="text-xl font-semibold">Your subscription</h2><p>Status: {subscription.status}</p>
- <p>Trial started: {date(subscription.trialStartedAt)}</p><p>{subscription.cancelled ? 'Trial ends (autopay cancelled): ' : 'Trial ends / first scheduled charge: '}<strong>{date(subscription.trialEndsAt)}</strong></p>
- <p>₹{(subscription.amount/100).toLocaleString('en-IN')} per month · up to 12 monthly charges under this test mandate.</p>
- <p>Paid access until: {date(subscription.paidUntil)}</p>{subscription.reviewRequired && <p role="alert">A payment needs support review. New channel use is paused while it is investigated.</p>}
- {subscription.cancelRequested&&!subscription.cancelled&&<p role="alert">Cancellation requested; gateway confirmation is pending. Retry or contact support before your deadline.</p>}
- {subscription.cancelled&&<p>Autopay cancellation confirmed. Your existing trial or paid access keeps its original end date.</p>}
- <div className="flex gap-3 flex-wrap"><button disabled={busy} onClick={refresh} className="rounded-lg border p-3">Refresh status</button>
- {!subscription.cancelled&&<button disabled={busy} onClick={()=>setConfirmCancel(true)} className="rounded-lg border p-3">Cancel autopay</button>}
- {subscription.status==='created'&&!subscription.cancelRequested&&<button disabled={busy} onClick={()=>start(subscription.planId)} className="rounded-lg border p-3">Complete authorization</button>}</div>
- {confirmCancel&&<div role="alert" className="border rounded-lg p-4"><p>Stop future subscription charges? Existing access will keep its expiry date. This does not reverse a payment already processed.</p><button disabled={busy} onClick={cancel} className="border rounded-lg p-3 m-2">Confirm cancellation</button><button onClick={()=>setConfirmCancel(false)} className="border rounded-lg p-3">Keep subscription</button></div>}
- </div>:<>
- <p>Trial begins when you start setup below. First charge is scheduled 72 hours later. Any payment-method authorization charge will be shown by the gateway. The test mandate covers up to 12 monthly charges and can be cancelled. Test limits: 30 calls and 30,000 tokens/day. Channels require separate connection.</p>
- <label className="flex gap-3"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>I agree to monthly autopay at the selected price after the 72-hour trial, and understand how to cancel before the first charge.</label>
- <div className="grid gap-4 md:grid-cols-3">{plans.map(plan=><article key={plan.id} className="rounded-xl border p-5 space-y-3"><h2 className="text-xl font-semibold">{plan.name}{selected===plan.name.toLowerCase()?' · Selected':''}</h2><p>₹{(plan.amount_paise/100).toLocaleString('en-IN')}/month · test price</p><p>{plan.features.join(', ')}</p><button disabled={busy||!consent||brandId==='teviq'} onClick={()=>start(plan.id)} className="rounded-lg border p-3 disabled:opacity-50">Start trial & authorize autopay</button></article>)}</div></>}
- {brandId==='teviq'&&<p>Your internal Teviq workspace does not require a subscription.</p>}
- </section>;
+
+function TrialBilling({ brandId }) {
+  const selected = rememberPurchase(window.location.search, sessionStorage);
+  const [plans, setPlans] = useState([]);
+  const [confirmTrialCancel, setConfirmTrialCancel] = useState(false);
+  const [reviewRestart, setReviewRestart] = useState(false);
+  const [chosenPlan, choosePlan] = useState('');
+  const [consentVersion, setConsentVersion] = useState('');
+  const [subscription, setSubscription] = useState(null);
+  const [renewal, setRenewal] = useState(null);
+  const [renewalConsentVersion, setRenewalConsentVersion] = useState('');
+  const [renewalConsent, setRenewalConsent] = useState(false);
+  const [payments, setPayments] = useState([]);
+  const [paymentHistoryError, setPaymentHistoryError] = useState(false);
+  const [statusReady, setStatusReady] = useState(false);
+  const [catalogError, setCatalogError] = useState(false);
+  const [targetPlanId, setTargetPlanId] = useState('');
+  const [planChangeEstimate, setPlanChangeEstimate] = useState(null);
+  const [consent, setConsent] = useState(false);
+  const [message, setMessage] = useState('Loading trial details…');
+  const [requestPending, setBusy] = useState(false);
+  const [openingPlan, setOpeningPlan] = useState(null);
+  const [authorizationOpen, setAuthorizationOpen] = useState(false);
+  const busy = requestPending || authorizationOpen;
+
+  useEffect(() => {
+    let active = true;
+    api.subscriptionStatus(brandId).then(status => {
+      if (!active) return;
+      setSubscription(status.subscription);
+      setStatusReady(true);
+      setMessage('');
+    }).catch(error => { if (active) setMessage(error.message); });
+    api.subscriptionPlans().then(catalog => {
+      if (!active) return;
+      setPlans(catalog.plans || []);
+      choosePlan(catalog.plans?.find(plan => plan.name.toLowerCase() === selected)?.id || '');
+      setConsentVersion(catalog.consentVersion || '');
+    }).catch(() => { if (active) setCatalogError(true); });
+    api.subscriptionPayments(brandId).then(history => {
+      if (active) setPayments(history.payments || []);
+    }).catch(() => { if (active) setPaymentHistoryError(true); });
+    api.subscriptionRenewalStatus(brandId).then(status => {
+      if (!active) return;
+      setRenewal(status.renewal);
+      setRenewalConsentVersion(status.consentVersion || '');
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [brandId]);
+
+  async function openAuthorization(current, keyId) {
+    setMessage('Opening Razorpay checkout…');
+    await loadCheckout();
+    const checkout = new window.Razorpay({
+      key: keyId,
+      subscription_id: current.providerSubscriptionId,
+      name: 'Teviq',
+      description: 'Authorize monthly autopay from the displayed first-charge date',
+      handler: () => { setAuthorizationOpen(false); void act('refresh'); },
+      modal: { ondismiss: () => {
+        setAuthorizationOpen(false);
+        setMessage('Authorization closed. Select Refresh status to check the latest result before continuing.');
+      } }
+    });
+    setAuthorizationOpen(true);
+    try { checkout.open(); }
+    catch (error) { setAuthorizationOpen(false); throw error; }
+  }
+
+  async function act(action, planId) {
+    if (action === 'start' || action === 'restart') {
+      setOpeningPlan(planId);
+      setConsent(false);
+    }
+    setBusy(true);
+    setMessage(action === 'cancel' ? 'Requesting cancellation…' : action === 'refresh' ? 'Checking your authorization with Razorpay…' : 'Preparing your autopay setup…');
+    try {
+      const result = action === 'start'
+        ? await api.startSubscription(brandId, planId, consentVersion)
+        : await api.subscriptionAction(brandId, action, action === 'restart' ? { consentVersion, planId } : undefined);
+      setSubscription(result.subscription);
+      if (action === 'refresh') {
+        try {
+          const history = await api.subscriptionPayments(brandId);
+          setPayments(history.payments || []);
+          setPaymentHistoryError(false);
+        } catch {
+          setPaymentHistoryError(true);
+        }
+      }
+      if (['start', 'restart'].includes(action) && result.subscription?.providerSubscriptionId) {
+        await openAuthorization(result.subscription, result.keyId);
+        setMessage('In Razorpay, enter your contact details, review the amount and authorize autopay. Teviq will then check your trial status.');
+      } else if (action === 'cancel') {
+        const cancellationMessage = result.subscription?.cancelled
+          ? 'Cancellation confirmed. No future subscription charge is scheduled.'
+          : 'Cancellation pending. Refresh status until the provider confirms it.';
+        setMessage(cancellationMessage);
+        try {
+          const renewalStatus = await api.subscriptionRenewalStatus(brandId);
+          setRenewal(renewalStatus.renewal);
+          setRenewalConsentVersion(renewalStatus.consentVersion || '');
+        } catch {
+          setMessage(cancellationMessage + ' Renewal details could not be refreshed.');
+        }
+      } else {
+        const current = result.subscription;
+        if (current?.reviewRequired) setMessage('Contact Teviq support to review this payment.');
+        else if (current?.cancelled) setMessage('Autopay cancellation confirmed.');
+        else if (current?.cancelRequested) setMessage('Cancellation pending. Refresh status for confirmation.');
+        else if (current?.retryRequired) setMessage('Authorization expired. Review the new mandate terms below.');
+        else if (current?.accessStartedAt) setMessage('Authorization recorded. Your access dates are shown below.');
+        else setMessage('Authorization is pending. If you completed checkout, select Refresh status to check again.');
+      }
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setOpeningPlan(null);
+      setBusy(false);
+    }
+  }
+
+  async function refreshRenewal() {
+    setBusy(true);
+    setMessage('Checking the new mandate with the payment provider…');
+    try {
+      const result = await api.refreshSubscriptionRenewal(brandId);
+      setRenewal(result.renewal?.authorized || result.renewal?.closed ? null : result.renewal);
+      const status = await api.subscriptionStatus(brandId);
+      setSubscription(status.subscription);
+      setMessage(result.renewal?.authorized ? 'New mandate authorized. The existing paid period and original trial dates are unchanged.' : result.renewal?.cancelRequested ? 'Renewal cancellation is pending provider confirmation.' : 'Renewal mandate status updated.');
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+
+  async function startRenewal() {
+    setBusy(true);
+    setMessage('Preparing a fresh mandate for the next billing cycle…');
+    try {
+      const result = await api.startSubscriptionRenewal(brandId, renewalConsentVersion);
+      setRenewal(result.renewal);
+      if (!result.renewal?.providerSubscriptionId) {
+        setMessage('Mandate creation is being verified. Refresh renewal status; do not start another payment.');
+        return;
+      }
+      await loadCheckout();
+      const checkout = new window.Razorpay({
+        key: result.keyId,
+        subscription_id: result.renewal.providerSubscriptionId,
+        name: 'Teviq',
+        description: 'Authorize the same monthly plan for the next billing cycle',
+        handler: () => { setAuthorizationOpen(false); void refreshRenewal(); },
+        modal: { ondismiss: () => {
+          setAuthorizationOpen(false);
+          setMessage('Authorization closed. Your current verified paid access remains available until its displayed end time.');
+        } }
+      });
+      setAuthorizationOpen(true);
+      checkout.open();
+      setMessage('Complete fresh authorization for the next billing cycle. Check any upfront amount shown by Razorpay.');
+    } catch (error) { setAuthorizationOpen(false); setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+
+  async function previewPlanChange() {
+    setBusy(true);
+    setPlanChangeEstimate(null);
+    try {
+      const result = await api.planChangeQuote(brandId, targetPlanId);
+      setPlanChangeEstimate(result);
+      setMessage('Plan-change estimate loaded. Payment and activation are not available from this preview.');
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
+
+  const trialEndAt = subscription?.trialAccessEndsAt || subscription?.trialEndsAt;
+  const firstChargeAt = subscription?.firstChargeAt || subscription?.trialEndsAt;
+  const end = trialEndAt ? new Date(trialEndAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const firstCharge = firstChargeAt ? new Date(firstChargeAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const authorizationDeadline = subscription?.authorizationDeadlineAt ? new Date(subscription.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const trialStarted = subscription?.accessStartedAt ? new Date(subscription.accessStartedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const isPaidPeriod = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) > Date.now());
+  const renewalAuthorizationClosed = Boolean(renewal?.authorizationDeadlineAt && Date.now() >= Date.parse(renewal.authorizationDeadlineAt));
+  const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const quote = planChangeEstimate?.quote;
+  const currentQuote = quote && quote.targetPlanId === targetPlanId &&
+    quote.currentPlanId === subscription?.planId &&
+    quote.currentAccessEndsAt === subscription?.paidUntil &&
+    !subscription?.reviewRequired && !subscription?.cancelRequested && !subscription?.cancelled
+    ? quote : null;
+  const closed = subscription?.cancelled || ['cancelled', 'expired', 'completed'].includes(subscription?.status);
+  const awaitingAuthorization = subscription && !closed && !subscription.accessStartedAt &&
+    !subscription.cancelRequested && !subscription.retryRequired && !subscription.reviewRequired &&
+    (!authorizationDeadline || Date.now() < Date.parse(subscription.authorizationDeadlineAt)) &&
+    ['created', 'creating', 'pending'].includes(subscription.status);
+  const canRestart = subscription && !subscription.reviewRequired && !subscription.accessStartedAt && !subscription.paidUntil &&
+    (subscription.retryRequired || subscription.cancelled) && ['cancelled', 'expired'].includes(subscription.status);
+  const plan = plans.find(item => item.id === (subscription?.planId || chosenPlan));
+  const restartPlan = plans.find(item => item.id === chosenPlan);
+  function journeyTitle() {
+    if (!subscription) return statusReady ? 'Choose your trial plan' : 'Plans & payment';
+    if (subscription.reviewRequired) return 'Payment needs review';
+    if (subscription.retryRequired) return 'Authorization window closed';
+    if (subscription.cancelled || subscription.status === 'cancelled') return 'Autopay cancelled';
+    if (subscription.cancelRequested) return 'Confirming cancellation';
+    if (closed) return 'Autopay ' + subscription.status;
+    if (isPaidPeriod) return 'Paid access confirmed';
+    if (trialStarted && Date.parse(trialEndAt) > Date.now()) return 'Your trial has started';
+    if (trialStarted && !isPaidPeriod) return 'Your trial has ended';
+    if (awaitingAuthorization) return 'Authorize your plan in Razorpay';
+    return 'Check your billing status';
+  }
+  return <section className="mx-auto max-w-5xl space-y-5 px-2 py-5 text-ink sm:px-6">
+    <header className="space-y-2">
+      <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Plans & payment · Test mode</p>
+      <h1 className="text-3xl font-semibold tracking-tight">{journeyTitle()}</h1>
+    </header>
+    {message && <div role="status" aria-live="polite" className="rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-sm leading-6 text-indigo-950 dark:border-indigo-400/30 dark:bg-indigo-400/10 dark:text-indigo-100">
+      <span className="flex items-center gap-3">
+        {(requestPending || message === 'Loading trial details…') && <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />}
+        {message}
+      </span>
+    </div>}
+    {subscription?.paidUntil && <WalletUsagePanel brandId={brandId} />}
+    {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
+      <p className="mt-1 text-muted">₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</p>
+      <div className="my-5 border-y border-line py-4 space-y-2">
+        {closed && <p>This mandate has ended. No further charges are scheduled on it.</p>}
+        {subscription.cancelRequested && !closed && <p>Razorpay is processing your request. Refresh to check for confirmation.</p>}
+        {awaitingAuthorization && <p>Continue to Razorpay by <strong>{authorizationDeadline} IST</strong> to authorize autopay.</p>}
+        {closed && !trialStarted && !paidUntil && <p>Trial access did not start.</p>}
+        {trialStarted && <p>Trial period · {trialStarted} – {end} IST</p>}
+        {!paidUntil && firstCharge && <p>First monthly charge · {firstCharge} IST</p>}
+        {paidUntil && <p>Verified paid access until {paidUntil} IST</p>}
+        {!closed && !trialStarted && !paidUntil && !awaitingAuthorization && !subscription.cancelRequested && <p>Refresh status to check the latest provider update.</p>}
+      </div>
+      {confirmTrialCancel && <div className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4">
+        <h3 className="font-semibold">Cancel your free trial?</h3>
+        <p className="mt-2">Cancelling AutoPay ends your free trial immediately. You will not be eligible for another free trial.</p>
+        <div className="mt-3 flex gap-3"><button type="button" disabled={busy} onClick={() => { setConfirmTrialCancel(false); act('cancel'); }} className="rounded-xl bg-amber-700 px-4 py-2 text-white">End trial and cancel AutoPay</button><button type="button" onClick={() => setConfirmTrialCancel(false)} className="rounded-xl border border-line px-4 py-2">Keep trial</button></div>
+      </div>}
+      {subscription.reviewRequired ? <p className="mt-2 text-amber-700 dark:text-amber-300">Payment needs manual review. Contact Teviq support before retrying.</p> : null}
+      {canRestart && <div className="mt-4">
+        {reviewRestart ? <div className="space-y-3">
+          <h3 className="font-semibold">Review your new autopay</h3>
+          <label className="block">Monthly plan
+            <select value={chosenPlan} disabled={busy} onChange={event => { choosePlan(event.target.value); setConsent(false); }} className="mt-1 block w-full rounded-xl border border-line bg-panel p-3 text-ink">
+              {plans.map(item => <option key={item.id} value={item.id}>{item.name} · ₹{(item.amount_paise / 100).toLocaleString('en-IN')} / month</option>)}
+            </select>
+          </label>
+          {restartPlan && <p>Your first ₹{(restartPlan.amount_paise / 100).toLocaleString('en-IN')} monthly charge is scheduled 78 hours after setup (around {new Date(Date.now() + 78 * 3600000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST if started now).</p>}
+          <label className="flex gap-2"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I agree to a fresh mandate. I will review the exact schedule and upfront amount in Razorpay and authorize within six hours for at least 72 hours of trial access.</label>
+          <button type="button" disabled={busy || !restartPlan || !consent || !consentVersion} onClick={() => act('restart', chosenPlan)} className="rounded-xl bg-indigo-600 px-4 py-2 text-white disabled:opacity-50">Continue to Razorpay</button>
+        </div> : <button type="button" disabled={busy} onClick={() => { choosePlan(subscription.planId); setConsent(false); setReviewRestart(true); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-white">Set up autopay again</button>}
+      </div>}
+      <div className="mt-5 flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={() => act('refresh')} className="rounded-xl border border-line px-4 py-2">Refresh status</button>{awaitingAuthorization ? <button type="button" disabled={busy || !consentVersion || subscription.reviewRequired} onClick={() => act('start', subscription.planId)} className="rounded-xl border border-line px-4 py-2">Continue authorization</button> : null}{!closed && !subscription.cancelRequested && <button type="button" disabled={busy} onClick={() => subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? setConfirmTrialCancel(true) : act('cancel')} className="rounded-xl border border-line px-4 py-2">{subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? 'Cancel trial' : 'Cancel autopay'}</button>}</div>
+    </div> : <>{catalogError ? <p role="alert">Plans could not be loaded. Reload this page to try again.</p> : null}{statusReady && plans.length > 0 && <fieldset className="grid gap-3 md:grid-cols-3" disabled={busy}>
+      <legend className="mb-3 font-semibold">1. Select a monthly plan</legend>
+      {plans.map(option => <label key={option.id} className={`cursor-pointer rounded-2xl border bg-panel p-5 ${chosenPlan === option.id ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-line'}`}>
+        <span className="flex items-center justify-between font-semibold">{option.name}<input type="radio" name="trial-plan" checked={chosenPlan === option.id} onChange={() => { choosePlan(option.id); setConsent(false); }} /></span>
+        <strong className="my-3 block text-2xl">₹{(option.amount_paise / 100).toLocaleString('en-IN')}</strong>
+        <span className="text-sm text-muted">{option.features.map(feature => ({widget:'Website widget', whatsapp:'WhatsApp', instagram:'Instagram'}[feature] || feature)).join(' · ')}</span>
+      </label>)}
+    </fieldset>}
+    {plan && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
+    <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
+    {subscription && isPaidPeriod && (subscription.status === 'completed' || renewal) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">Continue after this mandate ends</h2>
+      <p className="mt-2">Your current paid access lasts until {paidUntil} IST. The old 12-cycle mandate has completed. A fresh authorization can schedule the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. This does not start another trial. Check any authorization amount in Razorpay before confirming.</p>
+      {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</p> : null}
+      {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window has closed. Refresh status before trying another mandate; do not authorize this one.</p> : null}
+      <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount. I understand my current trial will not restart.</label>
+      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !renewalConsentVersion || renewalAuthorizationClosed || renewal?.cancelRequested || subscription.cancelRequested || subscription.reviewRequired} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button></div>
+    </div> : null}
+    {subscription && isPaidPeriod && subscription.status === 'active' && plans.some(plan => plan.id !== subscription.planId) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">Explore another plan</h2>
+      <p className="mt-2 text-muted">Preview the base-price difference. The final payable amount, tax and fresh autopay authorization must be confirmed before any plan or feature changes.</p>
+      <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{plans.filter(plan => plan.id !== subscription.planId).map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
+      {currentQuote ? <div className="mt-3" role="status">
+        <p>{currentQuote.direction === 'upgrade' ? 'Additional base estimate' : 'Immediate additional base amount'}: ₹{(currentQuote.additionalBaseAmountPaise / 100).toLocaleString('en-IN')}.</p>
+        {currentQuote.direction === 'downgrade' ? <p>Proposed change date: {paidUntil} IST, when your current paid period ends.</p> : null}
+        {Number.isSafeInteger(currentQuote.targetMonthlyBasePaise) ? <p>New monthly base price: ₹{(currentQuote.targetMonthlyBasePaise / 100).toLocaleString('en-IN')}.</p> : null}
+        <p>{planChangeEstimate.message}</p>
+      </div> : null}
+    </div> : null}
+    {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">Verified payments</h2>
+      <p className="mt-1 text-muted">Monthly payments appear here after verification.</p>
+      {paymentHistoryError ? <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">Payment history could not be refreshed. Use Refresh status to try again.</p> : null}
+      {payments.length ? <ul className="mt-4 divide-y divide-line">{payments.map(payment => <li key={payment.invoiceId} className="flex flex-wrap justify-between gap-2 py-3"><span>{new Date(payment.periodStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })} to {new Date(payment.periodEnd).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</span><span>₹{(payment.amount / 100).toLocaleString('en-IN')} · {payment.invoiceId}{payment.invoiceUrl ? <> · <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-indigo-700 dark:text-indigo-300 underline">View Razorpay invoice</a></> : null}</span></li>)}</ul> : !paymentHistoryError ? <p className="mt-4 text-muted">No verified recurring payments yet.</p> : null}
+    </div> : null}
+  </section>;
 }

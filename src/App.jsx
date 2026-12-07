@@ -27,9 +27,11 @@ const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const Onboarding = lazyNamed(() => import("./pages/Onboarding"), "Onboarding");
 
 const Billing = lazyNamed(() => import("./pages/Billing"), "Billing");
+const AdminBillingReview = lazyNamed(() => import("./pages/AdminBillingReview"), "AdminBillingReview");
 
 const pages = {
   billing: import.meta.env.MODE !== "production" && import.meta.env.VITE_BILLING_TEST_ENABLED === "true" ? Billing : Home,
+  "admin-billing": AdminBillingReview,
   home: Home,
   conversations: Conversations,
   knowledge: KnowledgeBase,
@@ -42,6 +44,7 @@ const pages = {
 
 const pagePaths = {
   billing: "/billing",
+  "admin-billing": "/admin/billing-review",
   home: "/",
   conversations: "/conversations",
   knowledge: "/knowledge",
@@ -239,7 +242,7 @@ export default function App() {
   }
 
   return (
-    <Layout activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange}>
+    <Layout activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
           key={activePage}

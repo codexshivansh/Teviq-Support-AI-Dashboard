@@ -18,13 +18,15 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { billingTestAvailable } from "../lib/billingTest";
 import { useTeviqAuth } from "../auth/AuthContext";
 import { getBrand } from "../data/brands";
 import { useBrands } from "../hooks/useBrands";
 import { useTheme } from "../theme/ThemeContext";
 
 const navItems = [
-  ...((import.meta.env.MODE !== "production" && import.meta.env.VITE_BILLING_TEST_ENABLED === "true") ? [{ id: "billing", label: "Plans & payment", icon: ShoppingBag }] : []),
+  { id: "billing", label: "Plans & payment", icon: ShoppingBag },
+  { id: "admin-billing", label: "Billing review", icon: BarChart3, adminOnly: true },
   { id: "home", label: "Overview", icon: Home },
   { id: "conversations", label: "Conversations", icon: MessagesSquare },
   { id: "knowledge", label: "Knowledge", icon: Database },
@@ -80,7 +82,7 @@ function WorkspaceSelector({ brandId, onBrandChange, compact = false }) {
   );
 }
 
-function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange }) {
+function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTeviqAdmin }) {
   const { isDemoSession } = useTeviqAuth();
 
   return (
@@ -109,7 +111,8 @@ function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange }) {
       </div>
 
       <nav className="mt-6 space-y-1">
-        {navItems.map((item) => {
+        {navItems.filter(item => (item.id !== 'billing' || billingTestAvailable()) &&
+          (!item.adminOnly || (isTeviqAdmin && billingTestAvailable()))).map((item) => {
           const Icon = item.icon;
           const isActive = activePage === item.id;
           return (
@@ -322,7 +325,7 @@ function UserProfileControl({ compact = false }) {
   return <ProfileMenu avatar={avatar} name="Urban Demo" subtitle="Demo session" onSignOut={signOut} compact={compact} />;
 }
 
-export function Layout({ activePage, onNavigate, brandId, onBrandChange, children }) {
+export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, children }) {
   const [open, setOpen] = useState(false);
   const brand = getBrand(brandId);
   const isConversationsPage = activePage === "conversations";
@@ -335,6 +338,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, childre
           onNavigate={onNavigate}
           brandId={brandId}
           onBrandChange={onBrandChange}
+          isTeviqAdmin={isTeviqAdmin}
         />
       </div>
 
@@ -352,6 +356,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, childre
               onClose={() => setOpen(false)}
               brandId={brandId}
               onBrandChange={onBrandChange}
+              isTeviqAdmin={isTeviqAdmin}
             />
           </div>
         </div>

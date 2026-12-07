@@ -2,6 +2,8 @@ export const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY 
 
 export const isDemoLoginEnabled =
   !import.meta.env.PROD &&
+  import.meta.env.MODE !== "billing-test" &&
+  import.meta.env.VITE_BILLING_TEST_ENABLED !== "true" &&
   (import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === "true");
 
 export const DEMO_SESSION_KEY = "teviq:demoSession";
