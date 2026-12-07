@@ -141,9 +141,14 @@ export function WalletUsagePanel({ brandId }) {
     setRechargeMessage('Creating a secure Razorpay test order…');
     try {
       await loadCheckout();
-      const { recharge, keyId } = await api.createWalletRecharge(brandId, rechargeQuote.netPaise);
+      const { recharge, keyId } = await api.createWalletRecharge(brandId, rechargeQuote);
       setRechargeId(recharge.id);
       setRechargeQuote(null);
+      if (recharge.netPaise !== rechargeQuote.netPaise || recharge.taxPaise !== rechargeQuote.taxPaise ||
+          recharge.totalPaise !== rechargeQuote.totalPaise || recharge.currency !== rechargeQuote.currency) {
+        setRechargeMessage('The order total differs from your quote. Contact support before paying.');
+        return;
+      }
       setRechargeMessage('Order created. Complete payment in Razorpay, then check its status here.');
       const checkout = new window.Razorpay({
         key: keyId, order_id: recharge.orderId, amount: recharge.totalPaise,
@@ -153,7 +158,12 @@ export function WalletUsagePanel({ brandId }) {
       });
       checkout.open();
     } catch (error) {
-      setRechargeMessage(`${error.message} If an order was created, refresh and check its status before retrying.`);
+      if (error.data?.code === 'recharge_quote_changed') {
+        setRechargeQuote(null);
+        setRechargeMessage(error.message);
+      } else {
+        setRechargeMessage(`${error.message} If an order was created, refresh and check its status before retrying.`);
+      }
       refresh(value => value + 1);
     } finally { setRechargeBusy(false); }
   }

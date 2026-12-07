@@ -77,7 +77,13 @@ export const api = {
   walletSummary(brandId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/summary`, { requiresAuth: true }); },
   walletAnalytics(brandId, from, to) { return request(`/api/wallet/${encodeURIComponent(brandId)}/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { requiresAuth: true }); },
   walletRechargeQuote(brandId, netPaise) { return request(`/api/wallet/${encodeURIComponent(brandId)}/quote?netPaise=${encodeURIComponent(netPaise)}`, { requiresAuth: true }); },
-  createWalletRecharge(brandId, netPaise) { return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ netPaise }) }); },
+  createWalletRecharge(brandId, quote) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges`, {
+      requiresAuth: true,
+      method: 'POST',
+      body: JSON.stringify({ netPaise: quote.netPaise, expectedTotalPaise: quote.totalPaise, expectedTaxBps: quote.taxBps })
+    });
+  },
   walletRechargeStatus(brandId, rechargeId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges/${encodeURIComponent(rechargeId)}`, { requiresAuth: true }); },
   updateSpendingCaps(brandId, payload) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, method: 'PUT', body: JSON.stringify(payload) }); },
   planChangeQuote(brandId, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plan-change-quote?targetPlanId=${encodeURIComponent(targetPlanId)}`, { requiresAuth: true }); },
