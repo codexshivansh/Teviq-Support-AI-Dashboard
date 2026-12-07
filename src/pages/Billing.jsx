@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
+import { watchTrialCheckout } from '../lib/trialCheckoutStatus';
 
 export function Billing({ brandId }) {
   return billingTestAvailable()
@@ -34,6 +35,16 @@ function TrialBilling({ brandId }) {
   const [openingPlan, setOpeningPlan] = useState(null);
   const [authorizationOpen, setAuthorizationOpen] = useState(false);
   const busy = requestPending || authorizationOpen;
+  const trialCheckout = useRef(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      trialCheckout.current?.dispose();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -63,20 +74,62 @@ function TrialBilling({ brandId }) {
   async function openAuthorization(current, keyId) {
     setMessage('Opening Razorpay checkout…');
     await loadCheckout();
+    if (!mounted.current) return;
+    let stopWatching;
+    let finished = false;
+    function finish() {
+      if (finished) return false;
+      finished = true;
+      stopWatching?.();
+      trialCheckout.current = null;
+      return true;
+    }
     const checkout = new window.Razorpay({
       key: keyId,
       subscription_id: current.providerSubscriptionId,
       name: 'Teviq',
       description: 'Authorize monthly autopay from the displayed first-charge date',
-      handler: () => { setAuthorizationOpen(false); void act('refresh'); },
-      modal: { ondismiss: () => {
+      handler: () => {
+        if (!finish()) return;
         setAuthorizationOpen(false);
-        setMessage('Authorization closed. Select Refresh status to check the latest result before continuing.');
+        void act('refresh');
+      },
+      modal: { ondismiss: () => {
+        if (!finish()) return;
+        setAuthorizationOpen(false);
+        void act('refresh');
       } }
     });
+    function closeCheckout() {
+      try { checkout.close?.(); } catch {
+        // Razorpay may have already closed its dialog.
+      }
+    }
+    trialCheckout.current = { dispose() { if (finish()) closeCheckout(); } };
     setAuthorizationOpen(true);
-    try { checkout.open(); }
-    catch (error) { setAuthorizationOpen(false); throw error; }
+    try {
+      checkout.open();
+      if (!finished) {
+        stopWatching = watchTrialCheckout({
+          providerSubscriptionId: current.providerSubscriptionId,
+          readStatus: signal => api.subscriptionStatus(brandId, { signal }),
+          onConfirmed(subscription, state) {
+            if (!finish()) return;
+            setSubscription(subscription);
+            setAuthorizationOpen(false);
+            setMessage(state === 'authorized' ? 'Authorization confirmed. Your access dates are shown below.'
+              : state === 'review' ? 'Contact Teviq support to review this payment.'
+              : 'This authorization has ended. Review your billing status below.');
+            closeCheckout();
+          }
+        });
+        setMessage('Complete authorization in Razorpay. Teviq is checking for confirmation.');
+      }
+    } catch (error) {
+      finish();
+      setAuthorizationOpen(false);
+      throw error;
+    }
   }
 
   async function act(action, planId) {
@@ -102,7 +155,6 @@ function TrialBilling({ brandId }) {
       }
       if (['start', 'restart'].includes(action) && result.subscription?.providerSubscriptionId) {
         await openAuthorization(result.subscription, result.keyId);
-        setMessage('In Razorpay, enter your contact details, review the amount and authorize autopay. Teviq will then check your trial status.');
       } else if (action === 'cancel') {
         const cancellationMessage = result.subscription?.cancelled
           ? 'Cancellation confirmed. No future subscription charge is scheduled.'
