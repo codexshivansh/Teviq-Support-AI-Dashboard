@@ -208,7 +208,7 @@ function TrialBilling({ brandId }) {
     setBusy(true);
     setMessage(immediateRenewal ? 'Preparing your new paid subscription…' : 'Preparing a fresh mandate for the next billing cycle…');
     try {
-      const result = await api.startSubscriptionRenewal(brandId, activeRenewalConsentVersion);
+      const result = await api.startSubscriptionRenewal(brandId, activeRenewalConsentVersion, immediateRenewal ? reactivationPlanId : undefined);
       setRenewal(result.renewal);
       if (!result.renewal?.providerSubscriptionId) {
         setMessage('Mandate creation is being verified. Refresh renewal status; do not start another payment.');
@@ -256,6 +256,10 @@ function TrialBilling({ brandId }) {
     Date.parse(subscription.paidUntil) <= Date.now() && (resumingAutoPay || subscription.status === 'completed'));
   const immediateRenewal = Boolean(renewal?.immediateCharge || expiredCheckoutAvailable);
   const activeRenewalConsentVersion = immediateRenewal ? reactivationConsentVersion : renewalConsentVersion;
+  const reactivationPlanId = renewal?.immediateCharge ? renewal.planId : targetPlanId || subscription?.planId;
+  const reactivationPlan = plans.find(option => option.id === reactivationPlanId);
+  const reactivationAmount = renewal?.amount ?? reactivationPlan?.amount_paise ??
+    (reactivationPlanId === subscription?.planId ? subscription?.amount : null);
   const renewalDeadline = renewal?.authorizationDeadlineAt
     ? Date.parse(renewal.authorizationDeadlineAt)
     : immediateRenewal ? Infinity : Date.parse(subscription?.paidUntil) - 72 * 3600000;
@@ -347,12 +351,23 @@ function TrialBilling({ brandId }) {
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
     {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">{immediateRenewal ? 'Restart your subscription' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
-      {immediateRenewal ? <p className="mt-2">Paid access has ended. Paying ₹{(subscription.amount / 100).toLocaleString('en-IN')} starts a new monthly cycle after Teviq verifies payment.</p> : <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
+      {immediateRenewal ? <>
+        <p className="mt-2">Paid access has ended. Your new monthly cycle starts after Teviq verifies payment.</p>
+        <label className="mt-4 flex flex-wrap items-center gap-3">Monthly plan
+          <select value={reactivationPlanId || ''} disabled={busy || Boolean(renewal)} onChange={event => {
+            setTargetPlanId(event.target.value);
+            setRenewalConsent(false);
+          }} className="rounded-xl border border-line bg-panel px-3 py-2">
+            {plans.map(option => <option key={option.id} value={option.id}>{option.name} · ₹{(option.amount_paise / 100).toLocaleString('en-IN')}</option>)}
+          </select>
+        </label>
+        {reactivationAmount != null && <p className="mt-2 font-medium">₹{(reactivationAmount / 100).toLocaleString('en-IN')} / month</p>}
+      </> : <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
       {renewalNeedsReview && <p className="mt-2">Contact Teviq support to review the payment before setting up renewal.</p>}
       {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. {renewal.scheduledStartAt && <>Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </>}Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</p> : null}
       {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window for this billing date has closed. Contact Teviq support to review your renewal options.</p> : null}
       <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />{immediateRenewal ? 'I agree to pay for a new monthly cycle and authorize recurring payments for this plan.' : 'I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount.'}</label>
-      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !activeRenewalConsentVersion || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
+      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !activeRenewalConsentVersion || (immediateRenewal && !reactivationPlan) || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
         {renewal && closed && !renewal.cancelRequested && <button type="button" disabled={busy} onClick={() => act('cancel')} className="rounded-xl border border-line px-4 py-2">Cancel new mandate</button>}
       </div>
     </div> : null}

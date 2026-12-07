@@ -88,7 +88,7 @@ export const api = {
   updateSpendingCaps(brandId, payload) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, method: 'PUT', body: JSON.stringify(payload) }); },
   planChangeQuote(brandId, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plan-change-quote?targetPlanId=${encodeURIComponent(targetPlanId)}`, { requiresAuth: true }); },
   subscriptionRenewalStatus(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true }); },
-  startSubscriptionRenewal(brandId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion }) }); },
+  startSubscriptionRenewal(brandId, consentVersion, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion, targetPlanId }) }); },
   refreshSubscriptionRenewal(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/refresh`, { requiresAuth: true, method: 'POST' }); },
   planAccess(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/access`, { requiresAuth: true }); },
   startSubscription(brandId, planId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion }) }); },
