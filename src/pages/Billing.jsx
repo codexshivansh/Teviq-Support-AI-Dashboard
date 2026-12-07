@@ -339,10 +339,16 @@ function TrialBilling({ brandId }) {
     </div> : null}
     {subscription && isPaidPeriod && subscription.status === 'active' && plans.some(plan => plan.id !== subscription.planId) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Explore another plan</h2>
-      <p className="mt-2 text-muted">Preview the base-price difference. The final payable amount, tax and fresh autopay authorization must be confirmed before any plan or feature changes.</p>
+      <p className="mt-2 text-muted">Preview how a change would affect your bill and included tokens. Final payment and AutoPay terms will be shown before you confirm a change.</p>
       <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{plans.filter(plan => plan.id !== subscription.planId).map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
       {currentQuote ? <div className="mt-3" role="status">
-        <p>{currentQuote.direction === 'upgrade' ? 'Additional base estimate' : 'Immediate additional base amount'}: ₹{(currentQuote.additionalBaseAmountPaise / 100).toLocaleString('en-IN')}.</p>
+        {currentQuote.direction === 'upgrade' && currentQuote.proration ? <>
+          <p>Estimated upgrade subtotal for the rest of this cycle: ₹{(currentQuote.proration.estimatedAdditionalBasePaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}.</p>
+          <p>Included tokens added this cycle: {currentQuote.proration.includedTokenIncrement.toLocaleString('en-IN')}.</p>
+          <p>Current billing period ends {paidUntil} IST.</p>
+        </> : currentQuote.direction === 'upgrade' ?
+          <p>Monthly base price difference: ₹{(currentQuote.additionalBaseAmountPaise / 100).toLocaleString('en-IN')}.</p> :
+          <p>No additional base amount due now.</p>}
         {currentQuote.direction === 'downgrade' ? <p>Proposed change date: {paidUntil} IST, when your current paid period ends.</p> : null}
         {Number.isSafeInteger(currentQuote.targetMonthlyBasePaise) ? <p>New monthly base price: ₹{(currentQuote.targetMonthlyBasePaise / 100).toLocaleString('en-IN')}.</p> : null}
         <p>{planChangeEstimate.message}</p>
