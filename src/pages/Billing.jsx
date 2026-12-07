@@ -244,7 +244,12 @@ function TrialBilling({ brandId }) {
   const authorizationDeadline = subscription?.authorizationDeadlineAt ? new Date(subscription.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const trialStarted = subscription?.accessStartedAt ? new Date(subscription.accessStartedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const isPaidPeriod = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) > Date.now());
-  const renewalAuthorizationClosed = Boolean(renewal?.authorizationDeadlineAt && Date.now() >= Date.parse(renewal.authorizationDeadlineAt));
+  const resumingAutoPay = subscription?.status === 'cancelled' && subscription.cancelled;
+  const renewalDeadline = renewal?.authorizationDeadlineAt
+    ? Date.parse(renewal.authorizationDeadlineAt)
+    : Date.parse(subscription?.paidUntil) - 72 * 3600000;
+  const renewalAuthorizationClosed = Date.now() >= renewalDeadline;
+  const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired;
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
   const currentQuote = quote && quote.targetPlanId === targetPlanId &&
@@ -329,13 +334,16 @@ function TrialBilling({ brandId }) {
     </fieldset>}
     {plan && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
-    {subscription && isPaidPeriod && (subscription.status === 'completed' || renewal) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-lg font-semibold">Continue after this mandate ends</h2>
-      <p className="mt-2">Your current paid access lasts until {paidUntil} IST. The old 12-cycle mandate has completed. A fresh authorization can schedule the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. This does not start another trial. Check any authorization amount in Razorpay before confirming.</p>
+    {subscription && isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">{resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
+      <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>
+      {renewalNeedsReview && <p className="mt-2">Contact Teviq support to review the payment before setting up renewal.</p>}
       {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</p> : null}
-      {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window has closed. Refresh status before trying another mandate; do not authorize this one.</p> : null}
+      {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window for this billing date has closed. Contact Teviq support to review your renewal options.</p> : null}
       <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount. I understand my current trial will not restart.</label>
-      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !renewalConsentVersion || renewalAuthorizationClosed || renewal?.cancelRequested || subscription.cancelRequested || subscription.reviewRequired} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button></div>
+      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !renewalConsentVersion || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
+        {renewal && closed && !renewal.cancelRequested && <button type="button" disabled={busy} onClick={() => act('cancel')} className="rounded-xl border border-line px-4 py-2">Cancel new mandate</button>}
+      </div>
     </div> : null}
     {subscription && isPaidPeriod && subscription.status === 'active' && plans.some(plan => plan.id !== subscription.planId) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Explore another plan</h2>
