@@ -252,8 +252,11 @@ function TrialBilling({ brandId }) {
   const trialStarted = subscription?.accessStartedAt ? new Date(subscription.accessStartedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const isPaidPeriod = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) > Date.now());
   const resumingAutoPay = subscription?.status === 'cancelled' && subscription.cancelled;
-  const expiredCheckoutAvailable = Boolean(reactivationConsentVersion && subscription?.paidUntil &&
-    Date.parse(subscription.paidUntil) <= Date.now() && (resumingAutoPay || subscription.status === 'completed'));
+  const usedTrialCheckout = Boolean(subscription?.accessStartedAt && !subscription.paidUntil &&
+    (resumingAutoPay || Date.parse(subscription.trialAccessEndsAt) <= Date.now()));
+  const expiredPaidCheckout = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) <= Date.now());
+  const expiredCheckoutAvailable = Boolean(reactivationConsentVersion && (usedTrialCheckout || expiredPaidCheckout) &&
+    (resumingAutoPay || subscription?.status === 'completed'));
   const immediateRenewal = Boolean(renewal?.immediateCharge || expiredCheckoutAvailable);
   const activeRenewalConsentVersion = immediateRenewal ? reactivationConsentVersion : renewalConsentVersion;
   const reactivationPlanId = renewal?.immediateCharge ? renewal.planId : targetPlanId || subscription?.planId;
@@ -350,9 +353,9 @@ function TrialBilling({ brandId }) {
     {plan && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
     {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-lg font-semibold">{immediateRenewal ? 'Restart your subscription' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
+      <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : 'Choose a paid plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
       {immediateRenewal ? <>
-        <p className="mt-2">Paid access has ended. Your new monthly cycle starts after Teviq verifies payment.</p>
+        <p className="mt-2">{subscription.paidUntil ? 'Your paid access has ended.' : 'Your trial has ended.'} Your monthly cycle starts after Teviq verifies payment.</p>
         <label className="mt-4 flex flex-wrap items-center gap-3">Monthly plan
           <select value={reactivationPlanId || ''} disabled={busy || Boolean(renewal)} onChange={event => {
             setTargetPlanId(event.target.value);
