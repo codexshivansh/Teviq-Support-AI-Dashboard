@@ -42,6 +42,13 @@ const usageMessages = {
   100: 'Your included tokens for this cycle are exhausted.'
 };
 
+const fundingAlertMessages = {
+  low_prepaid: 'Prepaid balance fell below ₹100.',
+  daily_spending_cap: 'An AI request exceeded your remaining daily prepaid limit.',
+  cycle_spending_cap: 'An AI request exceeded your remaining billing-cycle prepaid limit.',
+  insufficient_credit: 'An AI request needed more prepaid credit than your wallet held.'
+};
+
 export function WalletUsagePanel({ brandId, trialOnly = false }) {
   const [wallet, setWallet] = useState(null);
   const [usage, setUsage] = useState(null);
@@ -225,7 +232,8 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
         <summary className="cursor-pointer font-semibold">Recent usage alerts</summary>
         <ul className="mt-2 divide-y divide-line">
           {wallet.usageAlerts.map(alert => <li key={alert.id} className="flex flex-wrap justify-between gap-2 py-2">
-            <span>{alert.kind === 'low_prepaid' ? 'Prepaid balance fell below ₹100.' : usageMessages[alert.threshold_percent]}</span>
+            <span>{alert.kind === 'included_usage' ? usageMessages[alert.threshold_percent]
+              : fundingAlertMessages[alert.kind] || 'Prepaid usage was paused.'}</span>
             <time dateTime={alert.created_at} className="text-muted">{date(alert.created_at)} IST</time>
           </li>)}
         </ul>
