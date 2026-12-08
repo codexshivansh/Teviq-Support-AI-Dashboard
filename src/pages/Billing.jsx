@@ -267,13 +267,14 @@ function TrialBilling({ brandId }) {
     ? Date.parse(renewal.authorizationDeadlineAt)
     : immediateRenewal ? Infinity : Date.parse(subscription?.paidUntil) - 72 * 3600000;
   const renewalAuthorizationClosed = Date.now() >= renewalDeadline;
-  const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired;
+  const refundNeedsReview = subscription?.subscriptionRefundReviewRequired;
+  const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired || refundNeedsReview;
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
   const currentQuote = quote && quote.targetPlanId === targetPlanId &&
     quote.currentPlanId === subscription?.planId &&
     quote.currentAccessEndsAt === subscription?.paidUntil &&
-    !subscription?.reviewRequired && !subscription?.cancelRequested && !subscription?.cancelled
+    !subscription?.reviewRequired && !refundNeedsReview && !subscription?.cancelRequested && !subscription?.cancelled
     ? quote : null;
   const closed = subscription?.cancelled || ['cancelled', 'expired', 'completed'].includes(subscription?.status);
   const awaitingAuthorization = subscription && !closed && !subscription.accessStartedAt &&
@@ -328,6 +329,9 @@ function TrialBilling({ brandId }) {
         <div className="mt-3 flex gap-3"><button type="button" disabled={busy} onClick={() => { setConfirmTrialCancel(false); act('cancel'); }} className="rounded-xl bg-amber-700 px-4 py-2 text-white">End trial and cancel AutoPay</button><button type="button" onClick={() => setConfirmTrialCancel(false)} className="rounded-xl border border-line px-4 py-2">Keep trial</button></div>
       </div>}
       {subscription.reviewRequired ? <p className="mt-2 text-amber-700 dark:text-amber-300">Payment needs manual review. Contact Teviq support before retrying.</p> : null}
+      {refundNeedsReview && !subscription.reviewRequired && <p role="status" className="mt-2 text-amber-700 dark:text-amber-300">
+        Teviq is reviewing a refund. Contact support before switching plans or setting up a new AutoPay mandate.
+      </p>}
       {canRestart && <div className="mt-4">
         {reviewRestart ? <div className="space-y-3">
           <h3 className="font-semibold">Review your new autopay</h3>
@@ -366,7 +370,8 @@ function TrialBilling({ brandId }) {
         </label>
         {reactivationAmount != null && <p className="mt-2 font-medium">₹{(reactivationAmount / 100).toLocaleString('en-IN')} / month</p>}
       </> : <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
-      {renewalNeedsReview && <p className="mt-2">Contact Teviq support to review the payment before setting up renewal.</p>}
+      {subscription.renewalChargeReviewRequired && !subscription.reviewRequired && !refundNeedsReview &&
+        <p className="mt-2">Contact Teviq support to review the payment before setting up renewal.</p>}
       {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. {renewal.scheduledStartAt && <>Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </>}Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</p> : null}
       {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window for this billing date has closed. Contact Teviq support to review your renewal options.</p> : null}
       <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />{immediateRenewal ? 'I agree to pay for a new monthly cycle and authorize recurring payments for this plan.' : 'I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount.'}</label>
@@ -377,7 +382,7 @@ function TrialBilling({ brandId }) {
     {subscription && isPaidPeriod && subscription.status === 'active' && plans.some(plan => plan.id !== subscription.planId) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Explore another plan</h2>
       <p className="mt-2 text-muted">Preview how a change would affect your bill and included tokens. Final payment and AutoPay terms will be shown before you confirm a change.</p>
-      <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{plans.filter(plan => plan.id !== subscription.planId).map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
+      <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy || refundNeedsReview} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{plans.filter(plan => plan.id !== subscription.planId).map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || refundNeedsReview || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
       {currentQuote ? <div className="mt-3" role="status">
         {currentQuote.direction === 'upgrade' && currentQuote.proration ? <>
           <p>Estimated upgrade subtotal for the rest of this cycle: ₹{(currentQuote.proration.estimatedAdditionalBasePaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}.</p>
