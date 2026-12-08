@@ -144,6 +144,34 @@ function WalletOrderRecovery({ issue, onRecovered }) {
   </form>;
 }
 
+function WalletRefundEvidence({ rechargeId }) {
+  const [evidence, setEvidence] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function loadEvidence() {
+    setBusy(true);
+    setError('');
+    try { setEvidence(await api.adminWalletRefundEvidence(rechargeId)); }
+    catch { setError('Could not load verified refunds. Try again.'); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-3 space-y-2">
+    <button type="button" onClick={loadEvidence} disabled={busy} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">
+      {busy ? 'Loading verified refunds…' : evidence ? 'Refresh verified refunds' : 'View verified refunds'}
+    </button>
+    {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+    {evidence && <div className="text-xs" role="status">
+      {evidence.refunds.length ? <ul className="space-y-1">
+        {evidence.refunds.map(refund => <li key={refund.refundId} className="break-all">
+          <strong>{new Intl.NumberFormat('en-IN', { style: 'currency', currency: refund.currency }).format(Number(refund.amountPaise) / 100)}</strong>
+          {' · '}{refund.refundId}{' · '}{refund.paymentId}{' · '}{dateLabel(refund.recordedAt)} IST
+        </li>)}
+      </ul> : <p>No verified refund events are recorded for this recharge.</p>}
+      {evidence.truncated && <p>Showing the 50 most recently recorded refunds.</p>}
+    </div>}
+  </div>;
+}
+
 export function AdminBillingReview({ isTeviqAdmin }) {
   const testBillingEnabled = billingTestAvailable();
   const [state, setState] = useState({ loading: true, issues: [], scanned: 0, truncated: false, error: '' });
@@ -202,6 +230,7 @@ export function AdminBillingReview({ isTeviqAdmin }) {
         <p className="mt-2 text-xs text-muted">Status: {issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
         <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
         {issue.reviewRequired ? <p className="mt-2 text-xs font-semibold text-rose-700">Manual review required; the UI cannot clear this flag.</p> : null}
+        {issue.reviewRequired && <WalletRefundEvidence rechargeId={issue.rechargeId} />}
         <WalletOrderRecovery issue={issue} onRecovered={load} />
       </article>)}
     </section>

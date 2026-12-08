@@ -95,6 +95,9 @@ export const api = {
   subscriptionAction(brandId, action, body) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/${action}`, { requiresAuth: true, method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); },
   adminBillingIssues() { return request('/api/admin/billing/issues', { requiresAuth: true }); },
   adminWalletRechargeIssues() { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true }); },
+  adminWalletRefundEvidence(rechargeId) {
+    return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/refunds`, { requiresAuth: true });
+  },
   recoverWalletRechargeOrder(rechargeId, orderId) { return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/recover-order`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ orderId }) }); },
   findWalletRechargeOrder(rechargeId) { return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/find-order`, { requiresAuth: true, method: 'POST' }); },
   adminBillingIssueActions(subscriptionId) { return request(`/api/admin/billing/issues/${encodeURIComponent(subscriptionId)}/actions`, { requiresAuth: true }); },
