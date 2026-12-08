@@ -25,6 +25,9 @@ test('offers only a lower INR plan before the cutoff on a verified closed paid m
   assert.deepEqual(options(), [starter]);
   assert.deepEqual(options({ status: 'cancelled', cancelled: true, cancelRequested: true }), [starter]);
   assert.deepEqual(options({ status: 'active' }), []);
+  const active = { ...subscription, status: 'active' };
+  assert.deepEqual(scheduledDowngradeOptions(active, null, plans, 'closed', now, 'active-consent'), [starter]);
+  assert.deepEqual(scheduledDowngradeOptions({ ...active, cancelRequested: true }, null, plans, 'closed', now, 'active-consent'), []);
   assert.deepEqual(options({ paidUntil: '2026-12-11T06:00:00Z' }), []);
   assert.deepEqual(options({ subscriptionRefundReviewRequired: true }), []);
   assert.deepEqual(options({ renewalChargeReviewRequired: true }), []);
