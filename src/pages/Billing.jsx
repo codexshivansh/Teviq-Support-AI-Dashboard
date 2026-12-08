@@ -24,6 +24,7 @@ function TrialBilling({ brandId }) {
   const [renewalConsentVersion, setRenewalConsentVersion] = useState('');
   const [reactivationConsentVersion, setReactivationConsentVersion] = useState('');
   const [renewalConsent, setRenewalConsent] = useState(false);
+  const [recoveryUrl, setRecoveryUrl] = useState('');
   const [payments, setPayments] = useState([]);
   const [paymentHistoryError, setPaymentHistoryError] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
@@ -135,6 +136,7 @@ function TrialBilling({ brandId }) {
   }
 
   async function act(action, planId) {
+    setRecoveryUrl('');
     if (action === 'start' || action === 'restart') {
       setOpeningPlan(planId);
       setConsent(false);
@@ -176,6 +178,8 @@ function TrialBilling({ brandId }) {
         else if (current?.cancelled) setMessage('Autopay cancellation confirmed.');
         else if (current?.cancelRequested) setMessage('Cancellation pending. Refresh status for confirmation.');
         else if (current?.retryRequired) setMessage('Authorization expired. Review the new mandate terms below.');
+        else if (current?.paidUntil && Date.parse(current.paidUntil) <= Date.now()) setMessage('Billing status refreshed. Teviq has not verified a new paid period.');
+        else if (current?.paidUntil) setMessage('Billing status refreshed. Your paid access dates are shown below.');
         else if (current?.accessStartedAt) setMessage('Authorization recorded. Your access dates are shown below.');
         else setMessage('Authorization is pending. If you completed checkout, select Refresh status to check again.');
       }
@@ -269,6 +273,8 @@ function TrialBilling({ brandId }) {
   const renewalAuthorizationClosed = Date.now() >= renewalDeadline;
   const refundNeedsReview = subscription?.subscriptionRefundReviewRequired;
   const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired || refundNeedsReview;
+  const renewalPastDue = expiredPaidCheckout && ['pending', 'halted'].includes(subscription?.status) &&
+    !subscription.cancelRequested && !subscription.cancelled;
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
   const currentQuote = quote && quote.targetPlanId === targetPlanId &&
@@ -285,6 +291,17 @@ function TrialBilling({ brandId }) {
     (subscription.retryRequired || subscription.cancelled) && ['cancelled', 'expired'].includes(subscription.status);
   const plan = plans.find(item => item.id === (subscription?.planId || chosenPlan));
   const restartPlan = plans.find(item => item.id === chosenPlan);
+  async function findRenewalRecovery() {
+    setBusy(true);
+    setRecoveryUrl('');
+    setMessage('Checking Razorpay for a recovery link…');
+    try {
+      const result = await api.subscriptionRenewalRecovery(brandId);
+      setRecoveryUrl(result.checkoutUrl || '');
+      setMessage(result.checkoutUrl ? '' : 'No recovery link is available. Check your Razorpay email or contact Teviq support.');
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  }
   function journeyTitle() {
     if (!subscription) return statusReady ? 'Choose your trial plan' : 'Plans & payment';
     if (subscription.reviewRequired) return 'Payment needs review';
@@ -293,6 +310,8 @@ function TrialBilling({ brandId }) {
     if (subscription.cancelRequested) return 'Confirming cancellation';
     if (closed) return 'Autopay ' + subscription.status;
     if (isPaidPeriod) return 'Paid access confirmed';
+    if (renewalPastDue) return subscription.status === 'halted' ? 'Renewal needs attention' : 'Renewal payment pending';
+    if (expiredPaidCheckout) return 'Paid access ended';
     if (trialStarted && Date.parse(trialEndAt) > Date.now()) return 'Your trial has started';
     if (trialStarted && !isPaidPeriod) return 'Your trial has ended';
     if (awaitingAuthorization) return 'Authorize your plan in Razorpay';
@@ -309,7 +328,13 @@ function TrialBilling({ brandId }) {
         {message}
       </span>
     </div>}
-    {subscription?.paidUntil && <WalletUsagePanel brandId={brandId} />}
+    {renewalPastDue && !renewalNeedsReview && <section className="space-y-3 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-5" aria-labelledby="renewal-recovery-title">
+      <h2 id="renewal-recovery-title" className="text-lg font-semibold">Resolve your existing renewal</h2>
+      <p className="text-sm">Your last verified paid period ended {paidUntil} IST. Use Razorpay to see the available payment options, then refresh billing status here.</p>
+      {recoveryUrl ? <a href={recoveryUrl} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Open Razorpay recovery</a>
+        : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
+    </section>}
+    {subscription?.paidUntil && <WalletUsagePanel key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}`} brandId={brandId} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
       <p className="mt-1 text-muted">₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</p>

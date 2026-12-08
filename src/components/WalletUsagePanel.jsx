@@ -178,7 +178,10 @@ export function WalletUsagePanel({ brandId }) {
     {error && !loading && <p role="alert" className="mt-5 text-amber-700 dark:text-amber-300">{error}</p>}
     {wallet && !loading && !error && <>
       {wallet.prepaidSpendHold && <p role="alert" className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">A prepaid payment needs review. Additional prepaid-funded AI usage is paused; contact Teviq support. Included tokens remain available while your plan allows them.</p>}
-      {wallet.mode === 'grace' && <p className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">Renewal grace is active. Previous included tokens have expired; eligible AI requests can use prepaid credit while the grace window lasts.</p>}
+      {wallet.mode === 'grace' && <p className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
+        {wallet.graceEndsAt ? <>Renewal grace ends {new Date(wallet.graceEndsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </> : 'Renewal grace is active. '}
+        The previous cycle’s included tokens have expired. Eligible AI requests can use prepaid credit within your spending limits until grace ends.
+      </p>}
       {wallet.mode === 'inactive' && <p className="mt-5 rounded-xl border border-line p-3">AI automation is paused until eligible paid access is verified. Your prepaid credit is preserved.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p></div>
