@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { billingTestAvailable } from '../lib/billingTest';
+import { walletUsageStatus } from '../lib/walletUsageStatus';
 
 function money(subpaise) {
   const value = BigInt(subpaise || '0');
@@ -32,6 +33,14 @@ function parseCap(text) {
   if (subpaise > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('This spending limit is too large.');
   return Number(subpaise);
 }
+
+const usageMessages = {
+  50: 'Half your included tokens have been used.',
+  80: 'You have used 80% or more of your included tokens.',
+  90: 'You are close to your included token limit.',
+  95: 'Your included tokens are almost exhausted.',
+  100: 'Your included tokens for this cycle are exhausted.'
+};
 
 export function WalletUsagePanel({ brandId }) {
   const [wallet, setWallet] = useState(null);
@@ -167,6 +176,7 @@ export function WalletUsagePanel({ brandId }) {
       refresh(value => value + 1);
     } finally { setRechargeBusy(false); }
   }
+  const funding = wallet ? walletUsageStatus(wallet) : null;
   return <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label="Token usage and prepaid balance">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Token usage &amp; prepaid balance</h2>
@@ -183,9 +193,28 @@ export function WalletUsagePanel({ brandId }) {
         The previous cycle’s included tokens have expired. Eligible AI requests can use prepaid credit within your spending limits until grace ends.
       </p>}
       {wallet.mode === 'inactive' && <p className="mt-5 rounded-xl border border-line p-3">AI automation is paused until eligible paid access is verified. Your prepaid credit is preserved.</p>}
+      {funding.includedThreshold !== null && <div role="status" className="mt-5 rounded-xl border border-line p-3">
+        <p className="font-medium">{usageMessages[funding.includedThreshold]}</p>
+        {funding.includedThreshold === 100 && <p className="mt-1 text-muted">
+          {wallet.cycle.kind === 'trial' ? 'AI replies are paused until you have eligible paid access.'
+            : 'New AI requests require available prepaid credit within your spending limits.'}
+        </p>}
+        {wallet.manualRechargeAvailable && !funding.prepaidStatus && funding.includedThreshold >= 80 && <a href="#wallet-recharge" className="mt-2 inline-block font-semibold underline">Add prepaid balance</a>}
+      </div>}
+      {funding.prepaidStatus && <div role="status" className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
+        <p>{funding.prepaidStatus === 'low' ? 'Your available prepaid balance is low.'
+          : funding.prepaidStatus === 'reserved' ? 'All prepaid balance is currently reserved for ongoing requests.'
+          : 'There is no available prepaid balance.'}</p>
+        {wallet.manualRechargeAvailable && <a href="#wallet-recharge" className="mt-2 inline-block font-semibold underline">Add prepaid balance</a>}
+      </div>}
+      {funding.includedFullyReserved && <p className="mt-3 text-muted">Remaining included tokens are reserved for ongoing requests.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p></div>
-        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included tokens remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? tokens(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${tokens(wallet.cycle.includedUsed)} used of ${tokens(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active included-token cycle'}</p></div>
+        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p>
+          {wallet.prepaidRateSubpaisePerMillion && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerMillion)} per million prepaid tokens</p>}
+        </div>
+        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included tokens remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? tokens(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${tokens(wallet.cycle.includedUsed)} used of ${tokens(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active included-token cycle'}</p>
+          {funding.includedPercent !== null && <progress className="mt-3 w-full accent-indigo-600" max={100} value={funding.includedPercent} aria-label="Included tokens used" />}
+        </div>
       </div>
       <div className="mt-5 rounded-2xl border border-line p-4" aria-label="Token usage breakdown">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -207,7 +236,7 @@ export function WalletUsagePanel({ brandId }) {
           <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{tokens(row.tokens)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
         </>}
       </div>
-      {billingTestAvailable() && <div className="mt-5 rounded-2xl border border-line p-4">
+      {billingTestAvailable() && (wallet.manualRechargeAvailable || openRecharge || rechargeId) && <div id="wallet-recharge" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
         <h3 className="font-semibold">Add prepaid balance · test mode</h3>
         <p className="mt-1 text-muted">Available for eligible paid subscriptions, including renewal grace. The minimum is ₹100. Credit appears only after captured payment verification.</p>
         {openRecharge || rechargeId ? <div className="mt-3 space-y-2">
