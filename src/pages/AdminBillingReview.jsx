@@ -46,8 +46,15 @@ function FinancialEvidence({ evidence, mandate }) {
         <td className="p-1">{money(invoice.refundedPaise, invoice.currency)} · {invoice.paymentStatus}</td>
         <td className="p-1">{{ matches: 'Matches', not_recorded: 'Not recorded', outside_recurring_ledger: 'Outside recurring ledger', mismatch: 'Mismatch' }[invoice.ledgerStatus]}
           {invoice.ledgerDifferences?.length ? <div>{invoice.ledgerDifferences.map(key => ({
-            payment: 'Payment ID', amount: 'Amount', mandate: 'Mandate', period: 'Billing period'
+            payment: 'Payment ID', amount: 'Amount', mandate: 'Mandate', period: 'Billing period', invoice: 'Invoice linkage'
           })[key]).filter(Boolean).join(', ')}</div> : null}
+          {invoice.refundAudit && <details className="mt-1">
+            <summary className="cursor-pointer">Refund ledger · {money(invoice.refundAudit.recordedPaise, invoice.currency)}</summary>
+            <p>{{ matches: 'Matches provider total', provider_ahead: 'Provider total exceeds recorded refunds', ledger_ahead: 'Recorded refunds exceed the provider total' }[invoice.refundAudit.status]}</p>
+            {invoice.refundAudit.events.length > 0 && <ul className="mt-1 space-y-1">
+              {invoice.refundAudit.events.map(event => <li key={event.refundId}>{event.refundId} · {money(event.amountPaise, invoice.currency)} · {dateLabel(event.recordedAt)} IST</li>)}
+            </ul>}
+          </details>}
         </td>
       </tr>)}</tbody>
     </table></div> : <p className="mt-1">No paid invoices found on this mandate.</p>}
