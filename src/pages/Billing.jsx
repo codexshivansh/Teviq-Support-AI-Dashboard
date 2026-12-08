@@ -4,6 +4,7 @@ import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
+import { scheduledDowngradeOptions, awaitingDowngradePayment } from '../lib/scheduledDowngrade';
 import { watchTrialCheckout } from '../lib/trialCheckoutStatus';
 
 export function Billing({ brandId }) {
@@ -23,6 +24,8 @@ function TrialBilling({ brandId }) {
   const [renewal, setRenewal] = useState(null);
   const [renewalConsentVersion, setRenewalConsentVersion] = useState('');
   const [reactivationConsentVersion, setReactivationConsentVersion] = useState('');
+  const [downgradeConsentVersion, setDowngradeConsentVersion] = useState('');
+  const [nextRenewalPlanId, setNextRenewalPlanId] = useState('');
   const [renewalConsent, setRenewalConsent] = useState(false);
   const [recoveryUrl, setRecoveryUrl] = useState('');
   const [payments, setPayments] = useState([]);
@@ -70,6 +73,7 @@ function TrialBilling({ brandId }) {
       setRenewal(status.renewal);
       setRenewalConsentVersion(status.consentVersion || '');
       setReactivationConsentVersion(status.reactivationConsentVersion || '');
+      setDowngradeConsentVersion(status.downgradeConsentVersion || '');
     }).catch(() => {});
     return () => { active = false; };
   }, [brandId]);
@@ -167,6 +171,10 @@ function TrialBilling({ brandId }) {
         try {
           const renewalStatus = await api.subscriptionRenewalStatus(brandId);
           setRenewal(renewalStatus.renewal);
+          setRenewalConsent(false);
+          if (renewal?.scheduledDowngrade && !renewalStatus.renewal) setNextRenewalPlanId('');
+          if (renewalStatus.renewal?.cancelRequested) setMessage('New mandate cancellation is pending provider confirmation.');
+          setDowngradeConsentVersion(renewalStatus.downgradeConsentVersion || '');
           setRenewalConsentVersion(renewalStatus.consentVersion || '');
           setReactivationConsentVersion(renewalStatus.reactivationConsentVersion || '');
         } catch {
@@ -199,9 +207,25 @@ function TrialBilling({ brandId }) {
       setRenewal(result.renewal?.authorized || result.renewal?.closed ? null : result.renewal);
       const status = await api.subscriptionStatus(brandId);
       setSubscription(status.subscription);
+      if (result.renewal?.scheduledDowngrade && (result.renewal.authorized || result.renewal.closed)) {
+        setNextRenewalPlanId('');
+        setRenewalConsent(false);
+      }
+      if (result.renewal?.scheduledDowngrade && result.renewal.authorized) {
+        try {
+          const history = await api.subscriptionPayments(brandId);
+          setPayments(history.payments || []);
+          setPaymentHistoryError(false);
+        } catch {
+          setPaymentHistoryError(true);
+        }
+      }
       setMessage(result.renewal?.authorized
-        ? result.renewal.immediateCharge ? 'Payment verified. Your paid access has restarted.' : 'New mandate authorized. Your current paid access dates are unchanged.'
+        ? result.renewal.scheduledDowngrade ? 'Payment verified. Your new plan is active.'
+          : result.renewal.immediateCharge ? 'Payment verified. Your paid access has restarted.' : 'New mandate authorized. Your current paid access dates are unchanged.'
         : result.renewal?.cancelRequested ? 'Renewal cancellation is pending provider confirmation.'
+        : awaitingDowngradePayment(result.renewal) ? 'Authorization recorded. The lower plan takes effect after the next payment is verified.'
+        : result.renewal?.scheduledDowngrade && result.renewal.closed ? 'The new mandate has closed.'
         : result.renewal?.immediateCharge && !result.renewal.closed ? 'Waiting for Razorpay to verify the payment.'
         : 'Renewal mandate status updated.');
     } catch (error) { setMessage(error.message); }
@@ -212,8 +236,13 @@ function TrialBilling({ brandId }) {
     setBusy(true);
     setMessage(immediateRenewal ? 'Preparing your new paid subscription…' : 'Preparing a fresh mandate for the next billing cycle…');
     try {
-      const result = await api.startSubscriptionRenewal(brandId, activeRenewalConsentVersion, immediateRenewal ? reactivationPlanId : undefined);
+      const planId = immediateRenewal ? reactivationPlanId : scheduledDowngrade ? downgradePlanId : undefined;
+      const result = await api.startSubscriptionRenewal(brandId, activeRenewalConsentVersion, planId);
       setRenewal(result.renewal);
+      if (awaitingDowngradePayment(result.renewal)) {
+        setMessage('AutoPay is already authorized. Waiting for the next verified payment.');
+        return;
+      }
       if (!result.renewal?.providerSubscriptionId) {
         setMessage('Mandate creation is being verified. Refresh renewal status; do not start another payment.');
         return;
@@ -223,7 +252,9 @@ function TrialBilling({ brandId }) {
         key: result.keyId,
         subscription_id: result.renewal.providerSubscriptionId,
         name: 'Teviq',
-        description: result.renewal.immediateCharge ? 'Pay for a new monthly subscription cycle' : 'Authorize the same monthly plan for the next billing cycle',
+        description: result.renewal.immediateCharge ? 'Pay for a new monthly subscription cycle'
+          : result.renewal.scheduledDowngrade ? 'Authorize the selected plan for the next billing cycle'
+          : 'Authorize the same monthly plan for the next billing cycle',
         handler: () => { setAuthorizationOpen(false); void refreshRenewal(); },
         modal: { ondismiss: () => {
           setAuthorizationOpen(false);
@@ -261,10 +292,16 @@ function TrialBilling({ brandId }) {
   const usedTrialCheckout = Boolean(subscription?.accessStartedAt && !subscription.paidUntil &&
     (resumingAutoPay || Date.parse(subscription.trialAccessEndsAt) <= Date.now()));
   const expiredPaidCheckout = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) <= Date.now());
-  const expiredCheckoutAvailable = Boolean(reactivationConsentVersion && (usedTrialCheckout || expiredPaidCheckout) &&
+  const expiredCheckoutAvailable = Boolean(!renewal && reactivationConsentVersion && (usedTrialCheckout || expiredPaidCheckout) &&
     (resumingAutoPay || subscription?.status === 'completed'));
   const immediateRenewal = Boolean(renewal?.immediateCharge || expiredCheckoutAvailable);
-  const activeRenewalConsentVersion = immediateRenewal ? reactivationConsentVersion : renewalConsentVersion;
+  const downgradeOptions = scheduledDowngradeOptions(subscription, renewal, plans, downgradeConsentVersion);
+  const scheduledDowngrade = !immediateRenewal && Boolean(renewal?.scheduledDowngrade || (!renewal && nextRenewalPlanId));
+  const downgradePlanId = renewal?.scheduledDowngrade ? renewal.planId : nextRenewalPlanId;
+  const downgradePlan = (renewal?.scheduledDowngrade ? plans : downgradeOptions).find(option => option.id === downgradePlanId);
+  const awaitingScheduledPayment = awaitingDowngradePayment(renewal);
+  const activeRenewalConsentVersion = immediateRenewal ? reactivationConsentVersion
+    : scheduledDowngrade ? downgradeConsentVersion : renewalConsentVersion;
   const reactivationPlanId = renewal?.immediateCharge ? renewal.planId : targetPlanId || subscription?.planId;
   const reactivationPlan = plans.find(option => option.id === reactivationPlanId);
   const reactivationAmount = renewal?.amount ?? reactivationPlan?.amount_paise ??
@@ -385,8 +422,8 @@ function TrialBilling({ brandId }) {
     </fieldset>}
     {plan && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
-    {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : 'Choose a paid plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
+    {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || renewal?.scheduledDowngrade || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : 'Choose a paid plan' : scheduledDowngrade ? 'Schedule a lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
       {immediateRenewal ? <>
         <p className="mt-2">{subscription.paidUntil ? 'Your paid access has ended.' : 'Your trial has ended.'} Your monthly cycle starts after Teviq verifies payment.</p>
         <label className="mt-4 flex flex-wrap items-center gap-3">Monthly plan
@@ -398,13 +435,28 @@ function TrialBilling({ brandId }) {
           </select>
         </label>
         {reactivationAmount != null && <p className="mt-2 font-medium">₹{(reactivationAmount / 100).toLocaleString('en-IN')} / month</p>}
-      </> : <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
+      </> : <>
+        {downgradeOptions.length > 0 && <label className="mt-4 flex flex-wrap items-center gap-3">Plan for the next cycle
+          <select value={nextRenewalPlanId} disabled={busy} onChange={event => {
+            setNextRenewalPlanId(event.target.value);
+            setRenewalConsent(false);
+          }} className="rounded-xl border border-line bg-panel px-3 py-2">
+            <option value="">Keep current plan · ₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</option>
+            {downgradeOptions.map(option => <option key={option.id} value={option.id}>{option.name} · ₹{(option.amount_paise / 100).toLocaleString('en-IN')} / month</option>)}
+          </select>
+        </label>}
+        {scheduledDowngrade ? <>
+          {downgradePlan && <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>}
+          <p className="mt-2">{isPaidPeriod ? <>Your current plan remains available until {paidUntil} IST. </> : null}The lower plan starts after Teviq verifies the next cycle’s payment.</p>
+          {awaitingScheduledPayment && <p role="status" className="mt-2">AutoPay authorized. Waiting for the next verified payment.</p>}
+        </> : <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
+      </>}
       {subscription.renewalChargeReviewRequired && !subscription.reviewRequired && !refundNeedsReview &&
         <p className="mt-2">Contact Teviq support to review the payment before setting up renewal.</p>}
-      {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. {renewal.scheduledStartAt && <>Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </>}Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</p> : null}
-      {renewalAuthorizationClosed ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window for this billing date has closed. Contact Teviq support to review your renewal options.</p> : null}
-      <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />{immediateRenewal ? 'I agree to pay for a new monthly cycle and authorize recurring payments for this plan.' : 'I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount.'}</label>
-      <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || !renewalConsent || !activeRenewalConsentVersion || (immediateRenewal && !reactivationPlan) || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button><button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
+      {renewal ? <p className="mt-2">New mandate: {renewal.status}{renewal.cancelRequested ? ' · cancellation pending' : ''}. {renewal.scheduledStartAt && <>Scheduled first charge: {new Date(renewal.scheduledStartAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </>}{!awaitingScheduledPayment && <>Authorize by {new Date(renewal.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST.</>}</p> : null}
+      {renewalAuthorizationClosed && !awaitingScheduledPayment ? <p className="mt-2 text-amber-700 dark:text-amber-300">The authorization window for this billing date has closed. Contact Teviq support to review your renewal options.</p> : null}
+      {!awaitingScheduledPayment && !renewal?.cancelRequested && <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsent} onChange={event => setRenewalConsent(event.target.checked)} />{immediateRenewal ? 'I agree to pay for a new monthly cycle and authorize recurring payments for this plan.' : scheduledDowngrade ? 'I agree to authorize recurring payments for the selected lower plan from the next cycle. I will check any upfront authorization amount in Razorpay.' : 'I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount.'}</label>}
+      <div className="mt-4 flex flex-wrap gap-3">{!awaitingScheduledPayment && !renewal?.cancelRequested && <button type="button" disabled={busy || !renewalConsent || !activeRenewalConsentVersion || (immediateRenewal && !reactivationPlan) || (scheduledDowngrade && !downgradePlan) || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : scheduledDowngrade ? 'Authorize lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button>}<button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
         {renewal && closed && !renewal.cancelRequested && <button type="button" disabled={busy} onClick={() => act('cancel')} className="rounded-xl border border-line px-4 py-2">Cancel new mandate</button>}
       </div>
     </div> : null}
