@@ -42,7 +42,7 @@ const usageMessages = {
   100: 'Your included tokens for this cycle are exhausted.'
 };
 
-export function WalletUsagePanel({ brandId }) {
+export function WalletUsagePanel({ brandId, trialOnly = false }) {
   const [wallet, setWallet] = useState(null);
   const [usage, setUsage] = useState(null);
   const [usageError, setUsageError] = useState('');
@@ -177,22 +177,21 @@ export function WalletUsagePanel({ brandId }) {
     } finally { setRechargeBusy(false); }
   }
   const funding = wallet ? walletUsageStatus(wallet) : null;
-  return <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label="Token usage and prepaid balance">
+  return <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label={trialOnly ? "Trial token usage" : "Token usage and prepaid balance"}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">Token usage &amp; prepaid balance</h2>
-        <p className="mt-1 text-muted">Verified usage and service credit for this workspace.</p></div>
+      <div><h2 className="text-xl font-semibold">{trialOnly ? "Trial token usage" : "Token usage & prepaid balance"}</h2></div>
       <button type="button" onClick={() => refresh(value => value + 1)} disabled={loading}
         className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Refresh</button>
     </div>
     {loading && <p role="status" className="mt-5 flex items-center gap-3"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />Loading wallet details…</p>}
     {error && !loading && <p role="alert" className="mt-5 text-amber-700 dark:text-amber-300">{error}</p>}
     {wallet && !loading && !error && <>
-      {wallet.prepaidSpendHold && <p role="alert" className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">A prepaid payment needs review. Additional prepaid-funded AI usage is paused; contact Teviq support. Included tokens remain available while your plan allows them.</p>}
+      {!trialOnly && wallet.prepaidSpendHold && <p role="alert" className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">A prepaid payment needs review. Additional prepaid-funded AI usage is paused; contact Teviq support. Included tokens remain available while your plan allows them.</p>}
       {wallet.mode === 'grace' && <p className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
         {wallet.graceEndsAt ? <>Renewal grace ends {new Date(wallet.graceEndsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </> : 'Renewal grace is active. '}
         The previous cycle’s included tokens have expired. Eligible AI requests can use prepaid credit within your spending limits until grace ends.
       </p>}
-      {wallet.mode === 'inactive' && <p className="mt-5 rounded-xl border border-line p-3">AI automation is paused until eligible paid access is verified. Your prepaid credit is preserved.</p>}
+      {wallet.mode === 'inactive' && !trialOnly && <p className="mt-5 rounded-xl border border-line p-3">AI automation is paused until eligible paid access is verified. Your prepaid credit is preserved.</p>}
       {funding.includedThreshold !== null && <div role="status" className="mt-5 rounded-xl border border-line p-3">
         <p className="font-medium">{usageMessages[funding.includedThreshold]}</p>
         {funding.includedThreshold === 100 && <p className="mt-1 text-muted">
@@ -207,7 +206,7 @@ export function WalletUsagePanel({ brandId }) {
         <p className="mt-1">New prepaid-funded requests can resume when existing holds are released, the cap resets, or you raise the cap. Spending caps only apply to prepaid usage.</p>
         <a href="#wallet-spending-limits" className="mt-2 inline-block font-semibold underline">Review spending limits</a>
       </div>}
-      {funding.prepaidStatus && <div role="status" className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
+      {!trialOnly && funding.prepaidStatus && <div role="status" className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
         <p>{funding.prepaidStatus === 'low' ? 'Your available prepaid balance is low.'
           : funding.prepaidStatus === 'reserved' ? 'All prepaid balance is currently reserved for ongoing requests.'
           : 'There is no available prepaid balance.'}</p>
@@ -215,13 +214,22 @@ export function WalletUsagePanel({ brandId }) {
       </div>}
       {funding.includedFullyReserved && <p className="mt-3 text-muted">Remaining included tokens are reserved for ongoing requests.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p>
+        {!trialOnly && <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p>
           {wallet.prepaidRateSubpaisePerMillion && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerMillion)} per million prepaid tokens</p>}
-        </div>
+        </div>}
         <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included tokens remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? tokens(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${tokens(wallet.cycle.includedUsed)} used of ${tokens(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active included-token cycle'}</p>
           {funding.includedPercent !== null && <progress className="mt-3 w-full accent-indigo-600" max={100} value={funding.includedPercent} aria-label="Included tokens used" />}
         </div>
       </div>
+      {wallet.usageAlerts?.length > 0 && <details className="mt-5 rounded-2xl border border-line p-4">
+        <summary className="cursor-pointer font-semibold">Recent usage alerts</summary>
+        <ul className="mt-2 divide-y divide-line">
+          {wallet.usageAlerts.map(alert => <li key={alert.id} className="flex flex-wrap justify-between gap-2 py-2">
+            <span>{alert.kind === 'low_prepaid' ? 'Prepaid balance fell below ₹100.' : usageMessages[alert.threshold_percent]}</span>
+            <time dateTime={alert.created_at} className="text-muted">{date(alert.created_at)} IST</time>
+          </li>)}
+        </ul>
+      </details>}
       <div className="mt-5 rounded-2xl border border-line p-4" aria-label="Token usage breakdown">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h3 className="font-semibold">Usage by channel</h3><p className="mt-1 text-muted">Settled AI tokens only. Pending and unknown requests are shown separately.</p></div>
@@ -242,7 +250,7 @@ export function WalletUsagePanel({ brandId }) {
           <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{tokens(row.tokens)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
         </>}
       </div>
-      {billingTestAvailable() && (wallet.manualRechargeAvailable || openRecharge || rechargeId) && <div id="wallet-recharge" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
+      {!trialOnly && billingTestAvailable() && (wallet.manualRechargeAvailable || openRecharge || rechargeId) && <div id="wallet-recharge" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
         <h3 className="font-semibold">Add prepaid balance · test mode</h3>
         <p className="mt-1 text-muted">Available for eligible paid subscriptions, including renewal grace. The minimum is ₹100. Credit appears only after captured payment verification.</p>
         {openRecharge || rechargeId ? <div className="mt-3 space-y-2">
@@ -260,23 +268,25 @@ export function WalletUsagePanel({ brandId }) {
         </>}
         {rechargeMessage && <p role="status" aria-live="polite" className="mt-3">{rechargeMessage}</p>}
       </div>}
-      <div id="wallet-spending-limits" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
-        <h3 className="font-semibold">Additional spending limits</h3>
-        <p className="mt-2 text-muted">Daily: {wallet.spendingCaps.dailyCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.dailyCapSubpaise)} · Billing cycle: {wallet.spendingCaps.cycleCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.cycleCapSubpaise)}</p>
-        {wallet.spendingCapacity?.dailyRemainingSubpaise != null && <p className="mt-1 text-muted">Daily spending capacity remaining: {money(wallet.spendingCapacity.dailyRemainingSubpaise)}{wallet.spendingCapacity.dailyResetAt ? ` · resets ${date(wallet.spendingCapacity.dailyResetAt)} IST` : ''}</p>}
-        {wallet.spendingCapacity?.cycleRemainingSubpaise != null && <p className="mt-1 text-muted">Billing-cycle spending capacity remaining: {money(wallet.spendingCapacity.cycleRemainingSubpaise)}</p>}
-        <p className="mt-1 text-muted">These limits apply only to prepaid-funded AI usage. Leave a field blank for no cap; enter 0 to block additional spending. Included tokens remain available.</p>
-        <form onSubmit={saveCaps} className="mt-4 grid gap-3 sm:grid-cols-3">
-          <label className="space-y-1">Daily cap (₹)<input aria-label="Daily additional spending cap in rupees" inputMode="decimal" value={dailyCap} onChange={event => setDailyCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>
-          <label className="space-y-1">Billing-cycle cap (₹)<input aria-label="Billing-cycle additional spending cap in rupees" inputMode="decimal" value={cycleCap} onChange={event => setCycleCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>
-          <label className="space-y-1">Daily reset timezone<input aria-label="Daily spending reset timezone" value={timezone} onChange={event => setTimezone(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" /></label>
-          <button type="submit" disabled={saving || loading} className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save limits'}</button>
-        </form>
-        {capMessage && <p role="status" aria-live="polite" className="mt-3">{capMessage}</p>}
-      </div>
-      <div className="mt-5"><h3 className="font-semibold">Recent credit transactions</h3>
-        {wallet.transactions.length ? <ul className="mt-2 divide-y divide-line">{wallet.transactions.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2"><span className="capitalize">{row.entry_type} · {date(row.created_at)} IST</span><strong>{money(row.amount_subpaise)}</strong></li>)}</ul> : <p className="mt-2 text-muted">No credit transactions yet.</p>}
-      </div>
+      {!trialOnly && <>
+        <div id="wallet-spending-limits" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
+          <h3 className="font-semibold">Additional spending limits</h3>
+          <p className="mt-2 text-muted">Daily: {wallet.spendingCaps.dailyCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.dailyCapSubpaise)} · Billing cycle: {wallet.spendingCaps.cycleCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.cycleCapSubpaise)}</p>
+          {wallet.spendingCapacity?.dailyRemainingSubpaise != null && <p className="mt-1 text-muted">Daily spending capacity remaining: {money(wallet.spendingCapacity.dailyRemainingSubpaise)}{wallet.spendingCapacity.dailyResetAt ? ` · resets ${date(wallet.spendingCapacity.dailyResetAt)} IST` : ''}</p>}
+          {wallet.spendingCapacity?.cycleRemainingSubpaise != null && <p className="mt-1 text-muted">Billing-cycle spending capacity remaining: {money(wallet.spendingCapacity.cycleRemainingSubpaise)}</p>}
+          <p className="mt-1 text-muted">These limits apply only to prepaid-funded AI usage. Leave a field blank for no cap; enter 0 to block additional spending. Included tokens remain available.</p>
+          <form onSubmit={saveCaps} className="mt-4 grid gap-3 sm:grid-cols-3">
+            <label className="space-y-1">Daily cap (₹)<input aria-label="Daily additional spending cap in rupees" inputMode="decimal" value={dailyCap} onChange={event => setDailyCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>
+            <label className="space-y-1">Billing-cycle cap (₹)<input aria-label="Billing-cycle additional spending cap in rupees" inputMode="decimal" value={cycleCap} onChange={event => setCycleCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>
+            <label className="space-y-1">Daily reset timezone<input aria-label="Daily spending reset timezone" value={timezone} onChange={event => setTimezone(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" /></label>
+            <button type="submit" disabled={saving || loading} className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save limits'}</button>
+          </form>
+          {capMessage && <p role="status" aria-live="polite" className="mt-3">{capMessage}</p>}
+        </div>
+        <div className="mt-5"><h3 className="font-semibold">Recent credit transactions</h3>
+          {wallet.transactions.length ? <ul className="mt-2 divide-y divide-line">{wallet.transactions.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2"><span className="capitalize">{row.entry_type} · {date(row.created_at)} IST</span><strong>{money(row.amount_subpaise)}</strong></li>)}</ul> : <p className="mt-2 text-muted">No credit transactions yet.</p>}
+        </div>
+      </>}
     </>}
   </section>;
 }

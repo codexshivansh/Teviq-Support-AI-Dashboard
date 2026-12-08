@@ -255,6 +255,8 @@ function TrialBilling({ brandId }) {
   const authorizationDeadline = subscription?.authorizationDeadlineAt ? new Date(subscription.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const trialStarted = subscription?.accessStartedAt ? new Date(subscription.accessStartedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const isPaidPeriod = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) > Date.now());
+  const activeUnpaidTrial = Boolean(trialStarted && !subscription.paidUntil &&
+    !subscription.cancelRequested && !subscription.cancelled && Date.parse(trialEndAt) > Date.now());
   const resumingAutoPay = subscription?.status === 'cancelled' && subscription.cancelled;
   const usedTrialCheckout = Boolean(subscription?.accessStartedAt && !subscription.paidUntil &&
     (resumingAutoPay || Date.parse(subscription.trialAccessEndsAt) <= Date.now()));
@@ -334,7 +336,9 @@ function TrialBilling({ brandId }) {
       {recoveryUrl ? <a href={recoveryUrl} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Open Razorpay recovery</a>
         : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
     </section>}
-    {subscription?.paidUntil && <WalletUsagePanel key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}`} brandId={brandId} />}
+    {(subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
+      key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}`}
+      brandId={brandId} trialOnly={activeUnpaidTrial} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
       <p className="mt-1 text-muted">₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</p>
