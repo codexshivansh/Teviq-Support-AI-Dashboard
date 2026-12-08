@@ -199,7 +199,13 @@ export function WalletUsagePanel({ brandId }) {
           {wallet.cycle.kind === 'trial' ? 'AI replies are paused until you have eligible paid access.'
             : 'New AI requests require available prepaid credit within your spending limits.'}
         </p>}
-        {wallet.manualRechargeAvailable && !funding.prepaidStatus && funding.includedThreshold >= 80 && <a href="#wallet-recharge" className="mt-2 inline-block font-semibold underline">Add prepaid balance</a>}
+        {wallet.manualRechargeAvailable && !funding.prepaidStatus && !funding.dailyCapReached && !funding.cycleCapReached && funding.includedThreshold >= 80 && <a href="#wallet-recharge" className="mt-2 inline-block font-semibold underline">Add prepaid balance</a>}
+      </div>}
+      {(funding.dailyCapReached || funding.cycleCapReached) && <div role="status" className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
+        <p>{funding.dailyCapReached && funding.cycleCapReached ? 'Your daily and billing-cycle prepaid spending caps are reached.'
+          : funding.dailyCapReached ? 'Your daily prepaid spending cap is reached.' : 'Your billing-cycle prepaid spending cap is reached.'}</p>
+        <p className="mt-1">New prepaid-funded requests can resume when existing holds are released, the cap resets, or you raise the cap. Spending caps only apply to prepaid usage.</p>
+        <a href="#wallet-spending-limits" className="mt-2 inline-block font-semibold underline">Review spending limits</a>
       </div>}
       {funding.prepaidStatus && <div role="status" className="mt-3 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
         <p>{funding.prepaidStatus === 'low' ? 'Your available prepaid balance is low.'
@@ -254,9 +260,11 @@ export function WalletUsagePanel({ brandId }) {
         </>}
         {rechargeMessage && <p role="status" aria-live="polite" className="mt-3">{rechargeMessage}</p>}
       </div>}
-      <div className="mt-5 rounded-2xl border border-line p-4">
+      <div id="wallet-spending-limits" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
         <h3 className="font-semibold">Additional spending limits</h3>
         <p className="mt-2 text-muted">Daily: {wallet.spendingCaps.dailyCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.dailyCapSubpaise)} · Billing cycle: {wallet.spendingCaps.cycleCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.cycleCapSubpaise)}</p>
+        {wallet.spendingCapacity?.dailyRemainingSubpaise != null && <p className="mt-1 text-muted">Daily spending capacity remaining: {money(wallet.spendingCapacity.dailyRemainingSubpaise)}{wallet.spendingCapacity.dailyResetAt ? ` · resets ${date(wallet.spendingCapacity.dailyResetAt)} IST` : ''}</p>}
+        {wallet.spendingCapacity?.cycleRemainingSubpaise != null && <p className="mt-1 text-muted">Billing-cycle spending capacity remaining: {money(wallet.spendingCapacity.cycleRemainingSubpaise)}</p>}
         <p className="mt-1 text-muted">These limits apply only to prepaid-funded AI usage. Leave a field blank for no cap; enter 0 to block additional spending. Included tokens remain available.</p>
         <form onSubmit={saveCaps} className="mt-4 grid gap-3 sm:grid-cols-3">
           <label className="space-y-1">Daily cap (₹)<input aria-label="Daily additional spending cap in rupees" inputMode="decimal" value={dailyCap} onChange={event => setDailyCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>

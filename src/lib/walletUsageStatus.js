@@ -11,14 +11,16 @@ export function walletUsageStatus(wallet) {
   const availableCredit = BigInt(wallet.balance.availableSubpaise);
   const reservedCredit = BigInt(wallet.balance.reservedSubpaise);
   const showPrepaidStatus = wallet.mode !== 'inactive' && wallet.prepaidUsageEligible && !wallet.prepaidSpendHold;
+  const dailyCapReached = showPrepaidStatus && wallet.spendingCapacity?.dailyRemainingSubpaise === '0';
+  const cycleCapReached = showPrepaidStatus && wallet.spendingCapacity?.cycleRemainingSubpaise === '0';
 
   let prepaidStatus = null;
-  if (showPrepaidStatus && availableCredit < lowBalanceSubpaise) {
+  if (showPrepaidStatus && !dailyCapReached && !cycleCapReached && availableCredit < lowBalanceSubpaise) {
     prepaidStatus = availableCredit > 0n ? 'low' : reservedCredit > 0n ? 'reserved' : 'empty';
   }
 
   return {
-    includedPercent, includedThreshold, prepaidStatus,
+    includedPercent, includedThreshold, prepaidStatus, dailyCapReached, cycleCapReached,
     includedFullyReserved: allowance > 0n && used < allowance && used + includedReserved >= allowance
   };
 }

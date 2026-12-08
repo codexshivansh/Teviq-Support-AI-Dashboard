@@ -29,3 +29,12 @@ test('prepaid balance status distinguishes temporary reservations from empty cre
     assert.equal(walletUsageStatus({ ...sample, mode: 'grace', cycle: null }).prepaidStatus, status);
   }
 });
+
+test('a reached cap takes precedence over a prepaid balance warning', () => {
+  const sample = { ...wallet, balance: { availableSubpaise: '1', reservedSubpaise: '0' },
+    spendingCapacity: { dailyRemainingSubpaise: '0', cycleRemainingSubpaise: '1' } };
+  const status = walletUsageStatus(sample);
+  assert.equal(status.dailyCapReached, true);
+  assert.equal(status.cycleCapReached, false);
+  assert.equal(status.prepaidStatus, null);
+});
