@@ -5,7 +5,7 @@ import { billingTestAvailable } from '../lib/billingTest';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { scheduledDowngradeOptions, awaitingDowngradePayment, downgradeRenewalFailed } from '../lib/scheduledDowngrade';
-import { watchTrialCheckout } from '../lib/trialCheckoutStatus';
+import { watchTrialCheckout, refreshedSubscriptionMessage } from '../lib/trialCheckoutStatus';
 
 export function Billing({ brandId }) {
   return billingTestAvailable()
@@ -184,15 +184,7 @@ function TrialBilling({ brandId }) {
           setMessage(cancellationMessage + ' Renewal details could not be refreshed.');
         }
       } else {
-        const current = result.subscription;
-        if (current?.reviewRequired) setMessage('Contact Teviq support to review this payment.');
-        else if (current?.cancelled) setMessage('Autopay cancellation confirmed.');
-        else if (current?.cancelRequested) setMessage('Cancellation pending. Refresh status for confirmation.');
-        else if (current?.retryRequired) setMessage('Authorization expired. Review the new mandate terms below.');
-        else if (current?.paidUntil && Date.parse(current.paidUntil) <= Date.now()) setMessage('Billing status refreshed. Teviq has not verified a new paid period.');
-        else if (current?.paidUntil) setMessage('Billing status refreshed. Your paid access dates are shown below.');
-        else if (current?.accessStartedAt) setMessage('Authorization recorded. Your access dates are shown below.');
-        else setMessage('Authorization is pending. If you completed checkout, select Refresh status to check again.');
+        setMessage(refreshedSubscriptionMessage(result.subscription));
       }
     } catch (error) {
       setMessage(error.message);

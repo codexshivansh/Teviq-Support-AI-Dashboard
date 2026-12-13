@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { confirmedCheckoutState, watchTrialCheckout } from '../src/lib/trialCheckoutStatus.js';
+import { confirmedCheckoutState, watchTrialCheckout, refreshedSubscriptionMessage } from '../src/lib/trialCheckoutStatus.js';
 
 const providerSubscriptionId = 'sub_current';
 const trial = { providerSubscriptionId, status: 'created' };
@@ -58,4 +58,17 @@ test('the deadline aborts a stuck read and ignores a late confirmation', { timeo
   resolveRead({ subscription: { ...trial, accessStartedAt: 'now' } });
   await delay(0);
   assert.equal(confirmed, false);
+});
+
+test('expired trial refresh does not present a prior mandate as current paid access', () => {
+  const end = '2026-12-10T12:12:00Z';
+  const now = Date.parse(end);
+  const authorized = { ...trial, status: 'authenticated', accessStartedAt: '2026-12-07T12:12:00Z', trialAccessEndsAt: end, trialEndsAt: '2026-12-10T18:10:04Z' };
+  assert.match(refreshedSubscriptionMessage(authorized, now - 1), /Authorization recorded/);
+  assert.match(refreshedSubscriptionMessage(authorized, now), /trial has ended.*not verified.*paused/);
+  assert.match(refreshedSubscriptionMessage(authorized, now + 3 * 86400000), /trial has ended.*not verified/);
+  assert.match(refreshedSubscriptionMessage({ ...authorized, paidUntil: new Date(now + 1).toISOString() }, now), /paid access dates/);
+  assert.match(refreshedSubscriptionMessage({ ...authorized, paidUntil: end }, now), /not verified a new paid period/);
+  assert.match(refreshedSubscriptionMessage({ ...authorized, reviewRequired: true }, now), /review this payment/);
+  assert.match(refreshedSubscriptionMessage({ ...authorized, cancelled: true }, now), /cancellation confirmed/);
 });
