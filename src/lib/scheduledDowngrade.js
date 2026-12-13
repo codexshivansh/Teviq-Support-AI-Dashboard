@@ -17,3 +17,9 @@ export function awaitingDowngradePayment(renewal) {
   return Boolean(renewal?.scheduledDowngrade && !renewal.authorized && !renewal.closed && !renewal.cancelRequested &&
     (renewal.mandateAuthorized || ['active', 'pending', 'halted'].includes(renewal.status)));
 }
+
+// The cancelled/completed predecessor is not the active payment attempt.
+export function downgradeRenewalFailed(renewal) {
+  return Boolean(renewal?.paymentFailed && awaitingDowngradePayment(renewal) &&
+    ['pending', 'halted'].includes(renewal.status));
+}

@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
-import { scheduledDowngradeOptions, awaitingDowngradePayment } from '../lib/scheduledDowngrade';
+import { scheduledDowngradeOptions, awaitingDowngradePayment, downgradeRenewalFailed } from '../lib/scheduledDowngrade';
 import { watchTrialCheckout } from '../lib/trialCheckoutStatus';
 
 export function Billing({ brandId }) {
@@ -203,6 +203,7 @@ function TrialBilling({ brandId }) {
   }
 
   async function refreshRenewal() {
+    setRecoveryUrl('');
     setBusy(true);
     setMessage('Checking the new mandate with the payment provider…');
     try {
@@ -227,6 +228,7 @@ function TrialBilling({ brandId }) {
         ? result.renewal.scheduledDowngrade ? 'Payment verified. Your new plan is active.'
           : result.renewal.immediateCharge ? 'Payment verified. Your paid access has restarted.' : 'New mandate authorized. Your current paid access dates are unchanged.'
         : result.renewal?.cancelRequested ? 'Renewal cancellation is pending provider confirmation.'
+        : result.renewal?.paymentFailed ? 'Razorpay could not collect the scheduled payment. Check the available recovery options.'
         : awaitingDowngradePayment(result.renewal) ? 'Authorization recorded. The lower plan takes effect after the next payment is verified.'
         : result.renewal?.scheduledDowngrade && result.renewal.closed ? 'The new mandate has closed.'
         : result.renewal?.immediateCharge && !result.renewal.closed ? 'Waiting for Razorpay to verify the payment.'
@@ -333,8 +335,9 @@ function TrialBilling({ brandId }) {
   const renewalAuthorizationClosed = Date.now() >= renewalDeadline;
   const refundNeedsReview = subscription?.subscriptionRefundReviewRequired;
   const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired || refundNeedsReview;
-  const renewalPastDue = expiredPaidCheckout && ['pending', 'halted'].includes(subscription?.status) &&
-    !subscription.cancelRequested && !subscription.cancelled;
+  const downgradePaymentFailed = downgradeRenewalFailed(renewal);
+  const renewalPastDue = expiredPaidCheckout && (downgradePaymentFailed ||
+    (['pending', 'halted'].includes(subscription?.status) && !subscription.cancelRequested && !subscription.cancelled));
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
   const currentQuote = quote && quote.targetPlanId === targetPlanId &&
@@ -366,6 +369,7 @@ function TrialBilling({ brandId }) {
     if (!subscription) return statusReady ? 'Choose your trial plan' : 'Plans & payment';
     if (subscription.reviewRequired) return 'Payment needs review';
     if (subscription.retryRequired) return 'Authorization window closed';
+    if (downgradePaymentFailed && expiredPaidCheckout) return 'Renewal needs attention';
     if (subscription.cancelled || subscription.status === 'cancelled') return 'Autopay cancelled';
     if (subscription.cancelRequested) return 'Confirming cancellation';
     if (closed) return 'Autopay ' + subscription.status;
@@ -395,7 +399,7 @@ function TrialBilling({ brandId }) {
         : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
     </section>}
     {(subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
-      key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}`}
+      key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
@@ -473,7 +477,9 @@ function TrialBilling({ brandId }) {
         {scheduledDowngrade ? <>
           {downgradePlan && <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>}
           <p className="mt-2">{isPaidPeriod ? <>Your current plan remains available until {paidUntil} IST. </> : null}The lower plan starts after Teviq verifies the next cycle’s payment.</p>
-          {awaitingScheduledPayment && <p role="status" className="mt-2">AutoPay authorized. Waiting for the next verified payment.</p>}
+          {awaitingScheduledPayment && <p role="status" className="mt-2">{downgradePaymentFailed
+            ? 'The scheduled payment could not be collected.'
+            : 'AutoPay authorized. Waiting for the next verified payment.'}</p>}
         </> : !activeDowngrade && <p className="mt-2">Your paid access lasts until {paidUntil} IST. A fresh authorization schedules the same ₹{(subscription.amount / 100).toLocaleString('en-IN')} monthly plan from that time. Check the authorization amount in Razorpay before confirming.</p>}
       </>}
       {subscription.renewalChargeReviewRequired && !subscription.reviewRequired && !refundNeedsReview &&

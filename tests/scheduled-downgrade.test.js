@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { awaitingDowngradePayment, scheduledDowngradeOptions } from '../src/lib/scheduledDowngrade.js';
+import { awaitingDowngradePayment, scheduledDowngradeOptions, downgradeRenewalFailed } from '../src/lib/scheduledDowngrade.js';
 
 const now = Date.parse('2026-12-08T06:00:00Z');
 const subscription = {
@@ -43,4 +43,15 @@ test('distinguishes a scheduled authorization from the next verified payment', (
   assert.equal(awaitingDowngradePayment({ ...scheduled, mandateAuthorized: true, authorized: true }), false);
   assert.equal(awaitingDowngradePayment({ ...scheduled, mandateAuthorized: true, cancelRequested: true }), false);
   assert.equal(awaitingDowngradePayment({ mandateAuthorized: true }), false);
+});
+
+test('a failed successor is recoverable only while it is the outstanding mandate', () => {
+  const failure = { scheduledDowngrade: true, paymentFailed: true, status: 'pending' };
+  assert.equal(downgradeRenewalFailed(failure), true);
+  assert.equal(downgradeRenewalFailed({ ...failure, status: 'halted' }), true);
+  assert.equal(downgradeRenewalFailed({ ...failure, status: 'active' }), false);
+  assert.equal(downgradeRenewalFailed({ ...failure, cancelRequested: true }), false);
+  assert.equal(downgradeRenewalFailed({ ...failure, authorized: true }), false);
+  assert.equal(downgradeRenewalFailed({ ...failure, closed: true }), false);
+  assert.equal(downgradeRenewalFailed({ ...failure, paymentFailed: false }), false);
 });
