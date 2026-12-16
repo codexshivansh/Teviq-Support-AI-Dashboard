@@ -281,7 +281,7 @@ function TrialBilling({ brandId }) {
     setPlanChangeEstimate(null);
     try {
       const result = await api.planChangeQuote(brandId, targetPlanId);
-      setPlanChangeEstimate(result);
+      setPlanChangeEstimate({ ...result, brandId: result.brandId ?? brandId });
       setMessage('Plan-change estimate loaded. Payment and activation are not available from this preview.');
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
@@ -332,10 +332,10 @@ function TrialBilling({ brandId }) {
     (['pending', 'halted'].includes(subscription?.status) && !subscription.cancelRequested && !subscription.cancelled));
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
-  const currentQuote = quote && quote.targetPlanId === targetPlanId &&
+  const currentQuote = quote && planChangeEstimate.brandId === brandId && quote.targetPlanId === targetPlanId &&
     quote.currentPlanId === subscription?.planId &&
     quote.currentAccessEndsAt === subscription?.paidUntil &&
-    !subscription?.reviewRequired && !refundNeedsReview && !subscription?.cancelRequested && !subscription?.cancelled
+    !renewalNeedsReview && !subscription?.cancelRequested && !subscription?.cancelled
     ? quote : null;
   const closed = subscription?.cancelled || ['cancelled', 'expired', 'completed'].includes(subscription?.status);
   const awaitingAuthorization = subscription && !closed && !subscription.accessStartedAt &&
@@ -493,6 +493,17 @@ function TrialBilling({ brandId }) {
         {currentQuote.direction === 'upgrade' && currentQuote.proration ? <>
           <p>Estimated upgrade subtotal for the rest of this cycle: ₹{(currentQuote.proration.estimatedAdditionalBasePaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}.</p>
           <p>Included tokens added this cycle: {currentQuote.proration.includedTokenIncrement.toLocaleString('en-IN')}.</p>
+          {planChangeEstimate.usage ? <dl className="my-3 grid gap-2 sm:grid-cols-2">
+            {[
+              ['Used this cycle', planChangeEstimate.usage.used],
+              ['Reserved for requests in progress', planChangeEstimate.usage.reserved],
+              ['Available now', planChangeEstimate.usage.available],
+              ['Estimated available after upgrade', planChangeEstimate.usage.projectedAvailable]
+            ].map(([label, count]) => <div key={label}>
+              <dt className="text-muted">{label}</dt>
+              <dd className="font-semibold">{BigInt(count).toLocaleString('en-IN')} tokens</dd>
+            </div>)}
+          </dl> : <p>Current cycle usage is unavailable.</p>}
           <p>Current billing period ends {paidUntil} IST.</p>
         </> : currentQuote.direction === 'upgrade' ?
           <p>Monthly base price difference: ₹{(currentQuote.additionalBaseAmountPaise / 100).toLocaleString('en-IN')}.</p> :
