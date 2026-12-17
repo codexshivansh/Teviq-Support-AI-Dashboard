@@ -85,6 +85,22 @@ export const api = {
     });
   },
   walletRechargeStatus(brandId, rechargeId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges/${encodeURIComponent(rechargeId)}`, { requiresAuth: true }); },
+  walletAutoTopupCurrent(brandId, { signal } = {}) {
+    return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/current`, { requiresAuth: true, signal, cache: 'no-store' });
+  },
+  walletAutoTopupQuote(brandId, netPaise, { signal } = {}) {
+    return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/quote?netPaise=${encodeURIComponent(netPaise)}`,
+      { requiresAuth: true, signal, cache: 'no-store' });
+  },
+  createWalletAutoTopup(brandId, terms, { signal } = {}) {
+    return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/registrations`, {
+      requiresAuth: true, method: 'POST', signal, body: JSON.stringify(terms)
+    });
+  },
+  walletAutoTopupAction(brandId, consentId, action, { signal } = {}) {
+    return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/registrations/${encodeURIComponent(consentId)}/${encodeURIComponent(action)}`,
+      { requiresAuth: true, method: 'POST', signal });
+  },
   updateSpendingCaps(brandId, payload) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, method: 'PUT', body: JSON.stringify(payload) }); },
   planChangeQuote(brandId, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plan-change-quote?targetPlanId=${encodeURIComponent(targetPlanId)}`, { requiresAuth: true }); },
   paidUpgradeStatus(brandId, { signal } = {}) {

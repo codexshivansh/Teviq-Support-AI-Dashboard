@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
+import { WalletAutoTopupPanel } from './WalletAutoTopupPanel';
 
 function money(subpaise) {
   const value = BigInt(subpaise || '0');
@@ -276,6 +277,7 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
         </>}
         {rechargeMessage && <p role="status" aria-live="polite" className="mt-3">{rechargeMessage}</p>}
       </div>}
+      {!trialOnly && billingTestAvailable() && <WalletAutoTopupPanel key={brandId} brandId={brandId} />}
       {!trialOnly && <>
         <div id="wallet-spending-limits" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
           <h3 className="font-semibold">Additional spending limits</h3>

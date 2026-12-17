@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+let server;
+let browser;
+let url;
+const checkoutUrl = 'https://rzp.io/rzp/FixtureOnly';
+const quote = {
+  netPaise:50000,taxPaise:9000,totalPaise:59000,taxBps:1800,taxPolicyVersion:'qa-v1',
+  consentVersion:'wallet-auto-topup-v1',registrationAmountPaise:100,mandateDurationDays:90
+};
+before(async () => {
+  server = await createServer({
+    server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
+    define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://wallet-api.test') }
+  });
+  await server.listen();
+  url = new URL('/tests/fixtures/wallet-auto-top-up.html', server.resolvedUrls.local[0]).href;
+  browser = await chromium.launch({ executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+});
+after(async () => {
+  try { await browser?.close(); } finally { await server?.close(); }
+});
+
+async function fixture(t, options = {}) {
+  const page = await browser.newPage({ viewport: options.mobile ? { width:390,height:844 } : undefined });
+  t.after(() => page.close());
+  const state = { consent:null, creates:0, validations:0, expireAt:new Date(Date.now()+3600000).toISOString() };
+  await page.route('https://wallet-api.test/api/wallet-auto-top-up/**', async route => {
+    const req = route.request();
+    const headers = {
+      'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'GET,POST,OPTIONS'
+    };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+    assert.equal(req.headers().authorization,'Bearer qa-only-browser-fixture');
+    const endpoint = new URL(req.url());
+    assert.ok(endpoint.pathname.startsWith('/api/wallet-auto-top-up/wallet-qa/'));
+    const send = (json,status=200) => route.fulfill({ status,headers,json });
+    if (endpoint.pathname.endsWith('/current')) {
+      if (options.disabled) return route.fulfill({status:503,headers,body:'Service Unavailable'});
+      return send({ canRegister:!options.grace,consent:state.consent,pendingDebit:null,lastRecharge:null });
+    }
+    if (endpoint.pathname.endsWith('/quote')) {
+      assert.equal(endpoint.searchParams.get('netPaise'),'50000');
+      return send({ quote });
+    }
+    if (endpoint.pathname.endsWith('/registrations')) {
+      state.creates++;
+      const payload = req.postDataJSON();
+      assert.equal(payload.expectedTotalPaise,59000);
+      assert.equal(payload.registrationAmountPaise,100);
+      assert.equal(payload.cycleCapPaise,200000);
+      assert.equal(payload.thresholdPaise,10000);
+      assert.equal(payload.contact,'9000090000');
+      assert.equal(payload.consentVersion,quote.consentVersion);
+      state.consent = {
+        consentId:payload.consentId,status:'awaiting_authorization',thresholdPaise:10000,
+        netPaise:50000,taxPaise:9000,totalPaise:59000,cycleCapPaise:200000,checkoutExpiresAt:state.expireAt,verifiedExpiresAt:null
+      };
+      if (options.lostResponse) return route.abort();
+      return send({ ...state.consent, checkoutUrl });
+    }
+    if (endpoint.pathname.endsWith('/refresh')) {
+      assert.ok(endpoint.pathname.endsWith(`/${state.consent.consentId}/refresh`));
+      state.validations++;
+      if (state.validations > 1) {
+        state.consent.status = 'authorized';
+        state.consent.verifiedExpiresAt = new Date(Date.now()+90*86400000).toISOString();
+      }
+      return send({ ...state.consent, ...(state.consent.status==='awaiting_authorization' ? {checkoutUrl} : {}) });
+    }
+    if (endpoint.pathname.endsWith('/disable')) {
+      state.consent.status = 'disabled';
+      return send({ status: 'disabled' });
+    }
+    throw Error('Unexpected fixture route');
+  });
+  await page.goto(url);
+  return { page, state };
+}
+
+async function prepareMandate(page) {
+  await page.getByRole('button',{name:'Set up Auto Top-up'}).click();
+  await page.getByRole('button',{name:'Review mandate'}).click();
+  await page.getByRole('heading',{name:'Review your UPI mandate'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Create Razorpay authorization link'}).isDisabled(),true);
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('Test Owner');
+  await page.getByRole('textbox',{name:'Email',exact:true}).fill('owner@example.test');
+  await page.getByRole('textbox',{name:'Indian mobile number'}).fill('9000090000');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button',{name:'Create Razorpay authorization link'}).click();
+}
+
+test('owner consents to exact terms, resumes the same mandate after reload then disables it', async t => {
+  const {page,state}=await fixture(t,{mobile:true});
+  await prepareMandate(page);
+  assert.equal(await page.getByRole('link',{name:'Open Razorpay in a new tab'}).getAttribute('href'),checkoutUrl);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth),true);
+  await page.reload();
+  await page.getByRole('button',{name:'Check authorization'}).click();
+  await page.getByRole('link',{name:'Open Razorpay in a new tab'}).waitFor();
+  await page.getByRole('button',{name:'Check authorization'}).click();
+  await page.getByText('The UPI mandate is verified.').waitFor();
+  assert.equal(await page.getByRole('link',{name:'Open Razorpay in a new tab'}).count(),0);
+  assert.equal(state.creates,1);
+  await page.getByRole('button',{name:'Turn off Auto Top-up'}).click();
+  await page.getByRole('button',{name:'Confirm turn off'}).click();
+  await page.getByText('Auto Top-up is off.',{exact:true}).waitFor();
+});
+
+test('an ambiguous creation result resumes the existing link without another create request', async t => {
+  const {page,state}=await fixture(t,{lostResponse:true});
+  await prepareMandate(page);
+  await page.getByRole('button',{name:'Check setup status'}).click();
+  await page.getByRole('button',{name:'Check authorization'}).click();
+  await page.getByRole('link',{name:'Open Razorpay in a new tab'}).waitFor();
+  assert.equal(state.creates,1);
+});
+
+test('grace and a disabled staging flag never offer a new mandate', async t => {
+  const {page:grace}=await fixture(t,{grace:true});
+  await grace.getByText('Setup is available with a verified paid subscription.').waitFor();
+  assert.equal(await grace.getByRole('button',{name:'Set up Auto Top-up'}).count(),0);
+  const {page:off}=await fixture(t,{disabled:true});
+  await off.waitForLoadState('networkidle');
+  assert.equal(await off.getByRole('region',{name:'Auto Top-up'}).count(),0);
+});
