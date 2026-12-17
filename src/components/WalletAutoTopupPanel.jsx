@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
+import { loadCheckout } from '../lib/razorpayCheckout';
 
 const fields = [
   ['threshold', 'Low-balance threshold (₹)'],
@@ -19,13 +20,17 @@ const messages = {
   cancelled: 'Razorpay closed this registration.',
   paused: 'This mandate is paused in Razorpay.',
   rejected: 'Razorpay did not approve this mandate.',
-  cancellation_initiated: 'Razorpay is processing cancellation.'
+  cancellation_initiated: 'Razorpay is processing cancellation.',
+  checkout_closed: 'This setup is closed. Check its status before continuing.',
+  review_required: 'A registration payment needs review. Auto Top-up cannot activate from this payment.',
+  registration_refunded: 'Razorpay refunded the registration payment. Auto Top-up is unavailable on this setup.'
 };
 const errors = {
   wallet_mandate_quote_changed: 'The recharge terms changed. Review the current total and give fresh consent.',
   wallet_mandate_paid_cycle_required: 'Auto Top-up setup requires a verified paid subscription.',
   wallet_mandate_consent_already_open: 'An earlier setup is open. Check its status before trying again.',
   wallet_mandate_earlier_registration_unresolved: 'An earlier Razorpay link is still within its checkout window. Wait for it to expire.',
+  wallet_mandate_earlier_standard_checkout_unresolved: 'An earlier Razorpay checkout still needs to be resolved. Contact Teviq support before starting a new setup.',
   wallet_mandate_provider_evidence_mismatch: 'Razorpay has not confirmed the exact mandate details. Check again before using Auto Top-up.',
   wallet_mandate_disabled: 'This setup was turned off. Refresh its status.'
 };
@@ -67,6 +72,7 @@ export function WalletAutoTopupPanel({ brandId }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [confirmDisable, setConfirmDisable] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [amounts, setAmounts] = useState({ threshold: '100', recharge: '500', cycleCap: '2000' });
   const [contact, setContact] = useState({ name: '', email: '', contact: '' });
   const [review, setReview] = useState(null);
@@ -94,8 +100,9 @@ export function WalletAutoTopupPanel({ brandId }) {
   const status = progress?.status || 'off';
   const expiredCheckout = checkout && Date.parse(checkout) <= Date.now();
   const coolingDown = status === 'disabled' && progress?.verifiedExpiresAt == null && checkout && !expiredCheckout;
-  const canStart = snapshot?.canRegister && !coolingDown && !snapshot.pendingDebit &&
+  const canStart = snapshot?.canRegister && !coolingDown && !snapshot.pendingDebit && !modalOpen &&
     ['off', 'disabled'].includes(status);
+  const canOpenStandard = progress?.checkoutKind === 'standard_checkout' && status === 'awaiting_authorization' && !expiredCheckout;
   const link = status === 'awaiting_authorization' && !expiredCheckout ? validCheckout(progress?.checkoutUrl) : '';
 
   useEffect(() => {
@@ -141,6 +148,27 @@ export function WalletAutoTopupPanel({ brandId }) {
     return run('status', async () => {
       const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'refresh', { signal: AbortSignal.timeout(40000) });
       setView({ ...saved, ...progress, checkoutUrl: undefined, ...next });
+    });
+  }
+
+  function openStandard() {
+    if (!canOpenStandard || modalOpen) return;
+    return run('checkout', async () => {
+      await loadCheckout();
+      const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'checkout', { signal: AbortSignal.timeout(40000) });
+      setView({ ...progress, ...next, standardCheckout: undefined });
+      if (!next.standardCheckout) return;
+      const { keyId, orderId, customerId } = next.standardCheckout;
+      if (!/^rzp_test_[A-Za-z0-9]+$/.test(keyId) || !/^order_[A-Za-z0-9]+$/.test(orderId) || !/^cust_[A-Za-z0-9]+$/.test(customerId)) {
+        throw new Error('Razorpay test checkout details could not be verified.');
+      }
+      const checkout = new window.Razorpay({
+        key: keyId, order_id: orderId, customer_id: customerId, recurring: '1', name: 'Teviq',
+        handler: () => { setModalOpen(false); void checkAuthorization(); },
+        modal: { ondismiss: () => { setModalOpen(false); void checkAuthorization(); } }
+      });
+      setModalOpen(true);
+      try { checkout.open(); } catch (issue) { setModalOpen(false); throw issue; }
     });
   }
 
@@ -229,9 +257,12 @@ export function WalletAutoTopupPanel({ brandId }) {
       {snapshot.lastRecharge && <p className="text-muted">Last captured recharge: {money(snapshot.lastRecharge.totalPaise)} on {date(snapshot.lastRecharge.completedAt)}.</p>}
       {link && <a className={primary + ' inline-flex'} href={link} target="_blank" rel="noopener noreferrer"
         onClick={() => { openedCheckout.current = true; }}>Open Razorpay in a new tab</a>}
+      {canOpenStandard && <button type="button" className={primary} disabled={!!busy || modalOpen} onClick={openStandard}>
+        {busy === 'checkout' ? 'Opening Razorpay…' : 'Authorize in Razorpay'}
+      </button>}
       {progress?.consentId && status !== 'disabled' && <div className="flex flex-wrap gap-2">
-        <button type="button" className={secondary} disabled={!!busy} onClick={checkAuthorization}>{busy === 'status' ? 'Checking authorization…' : 'Check authorization'}</button>
-        {!confirmDisable && <button type="button" className={secondary} disabled={!!busy} onClick={() => setConfirmDisable(true)}>Turn off Auto Top-up</button>}
+        <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={checkAuthorization}>{busy === 'status' ? 'Checking authorization…' : 'Check authorization'}</button>
+        {!confirmDisable && <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={() => setConfirmDisable(true)}>Turn off Auto Top-up</button>}
       </div>}
       {confirmDisable && <div className="rounded-xl border border-line p-3">
         <p>Existing prepaid credit stays available. A submitted debit may still finish.</p>
