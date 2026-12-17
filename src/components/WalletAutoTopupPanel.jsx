@@ -70,6 +70,7 @@ function validCheckout(value) {
 
 export function WalletAutoTopupPanel({ brandId }) {
   const [snapshot, setSnapshot] = useState(null);
+  const [loadingStatus, setLoadingStatus] = useState(true);
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -86,15 +87,23 @@ export function WalletAutoTopupPanel({ brandId }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
+    const timeout = setTimeout(() => controller.abort(), 12000);
     api.walletAutoTopupCurrent(brandId, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setSnapshot(data); })
+      .then(data => { if (active) setSnapshot(data); })
       .catch(issue => {
         const hidden = issue.status === 403 || issue.status === 404 || (issue.status === 503 && !issue.data?.error);
-        if (!controller.signal.aborted && !hidden) {
-          setError('Auto Top-up status could not be loaded.');
-        }
+        if (active && !hidden) setError('Auto Top-up status could not be loaded.');
+      })
+      .finally(() => {
+        clearTimeout(timeout);
+        if (active) setLoadingStatus(false);
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [brandId]);
 
   const saved = snapshot?.consent;
@@ -257,7 +266,8 @@ export function WalletAutoTopupPanel({ brandId }) {
     });
   }
 
-  if (!snapshot && !error) return null;
+  const waitingForStatus = loadingStatus || (!snapshot && busy === 'status');
+  if (!snapshot && !error && !waitingForStatus) return null;
   return <section className="mt-5 rounded-2xl border border-line p-4 sm:p-5" aria-label="Auto Top-up">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -267,6 +277,10 @@ export function WalletAutoTopupPanel({ brandId }) {
       {canStart && !editing && <button type="button" className={primary} onClick={() => setEditing(true)} disabled={!!busy}>Set up Auto Top-up</button>}
     </div>
 
+    {waitingForStatus && <p role="status" className="mt-4 flex items-center gap-3 text-muted">
+      <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
+      Checking Auto Top-up status…
+    </p>}
     {snapshot && !editing && <div className="mt-4 space-y-3">
       {progress?.consentId && <dl className="grid grid-cols-1 gap-3 rounded-xl border border-line bg-panel p-3 sm:grid-cols-3">
         <div><dt className="text-sm text-muted">Low-balance threshold</dt><dd className="font-medium">{money(progress.thresholdPaise)}</dd></div>
@@ -375,7 +389,9 @@ export function WalletAutoTopupPanel({ brandId }) {
     </div>}
     {error && <div className="mt-3 space-y-2">
       <p role="alert" className="text-rose-700 dark:text-rose-300">{error}</p>
-      <button type="button" className={secondary} disabled={!!busy} onClick={readCurrent}>{busy === 'status' ? 'Checking status…' : 'Check setup status'}</button>
+      <button type="button" className={secondary} disabled={!!busy} onClick={readCurrent}>
+        {busy === 'status' ? 'Checking status…' : snapshot ? 'Check setup status' : 'Retry status check'}
+      </button>
     </div>}
   </section>;
 }

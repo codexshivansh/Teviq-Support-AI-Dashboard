@@ -109,7 +109,7 @@ after(async () => {
 async function fixture(t, options = {}) {
   const page = await browser.newPage({ viewport: options.mobile ? { width:390,height:844 } : undefined });
   t.after(() => page.close());
-  const state = { consent:null, creates:0, validations:0, expireAt:new Date(Date.now()+3600000).toISOString() };
+  const state = { consent:null, creates:0, validations:0, statusReads:0, expireAt:new Date(Date.now()+3600000).toISOString() };
   if (options.lateCapture || options.expiredOpenedCheckout || options.enrollmentPaused) {
     state.consent = {
       consentId:'1f42988e-5044-4843-95fe-b74fcbe6df2b', status:'late_revocation_pending',
@@ -145,6 +145,11 @@ async function fixture(t, options = {}) {
     assert.ok(endpoint.pathname.startsWith('/api/wallet-auto-top-up/wallet-qa/'));
     const send = (json,status=200) => route.fulfill({ status,headers,json });
     if (endpoint.pathname.endsWith('/current')) {
+      const attempt = ++state.statusReads;
+      await options.beforeStatusRead?.(attempt);
+      if (options.initialStatusFailure && attempt === 1) {
+        return send({error:'wallet_mandate_verification_unavailable'},503);
+      }
       if (options.disabled) return route.fulfill({status:503,headers,body:'Service Unavailable'});
       let setupBlock;
       if (options.expiredOpenedCheckout && state.consent.registrationCheckout !== 'closed') {
@@ -430,5 +435,33 @@ test('a checkout pause keeps authorization checks and consent cancellation avail
   await page.getByRole('button',{name:'Confirm turn off'}).click();
   await page.getByText('Auto Top-up is off.',{exact:true}).waitFor();
   await page.getByText('New Auto Top-up setup is paused.',{exact:true}).waitFor();
+  assert.equal(state.creates,0);
+});
+
+
+test('shows loading during the initial status read and recovery after a failed response', async t => {
+  let releaseInitial;
+  let releaseRetry;
+  const initial = new Promise(resolve => { releaseInitial = resolve; });
+  const retry = new Promise(resolve => { releaseRetry = resolve; });
+  t.after(() => { releaseInitial(); releaseRetry(); });
+  const {page,state} = await fixture(t,{
+    initialStatusFailure:true,
+    beforeStatusRead: attempt => attempt === 1 ? initial : retry
+  });
+  const panel = page.getByRole('region',{name:'Auto Top-up',exact:true});
+  const waiting = panel.getByRole('status').getByText('Checking Auto Top-up status…');
+  const setup = panel.getByRole('button',{name:'Set up Auto Top-up'});
+  await waiting.waitFor();
+  assert.equal(await setup.count(),0);
+  releaseInitial();
+  await panel.getByRole('alert').getByText('Auto Top-up status could not be loaded.').waitFor();
+  await panel.getByRole('button',{name:'Retry status check'}).click();
+  await waiting.waitFor();
+  assert.equal(await setup.count(),0);
+  releaseRetry();
+  await setup.waitFor();
+  assert.equal(await waiting.count(),0);
+  assert.equal(state.statusReads,2);
   assert.equal(state.creates,0);
 });
