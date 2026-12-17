@@ -110,6 +110,10 @@ export const api = {
   startSubscription(brandId, planId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion }) }); },
   subscriptionAction(brandId, action, body) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/${action}`, { requiresAuth: true, method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); },
   adminBillingIssues() { return request('/api/admin/billing/issues', { requiresAuth: true }); },
+  adminUpgradeReviews() { return request('/api/admin/billing/upgrade-reviews', { requiresAuth: true, cache: 'no-store' }); },
+  adminUpgradeEvidence(quoteId) {
+    return request(`/api/admin/billing/upgrade-reviews/${encodeURIComponent(quoteId)}`, { requiresAuth: true, cache: 'no-store' });
+  },
   adminWalletRechargeIssues() { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true }); },
   adminWalletRefundEvidence(rechargeId) {
     return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/refunds`, { requiresAuth: true });

@@ -20,6 +20,61 @@ function dateLabel(value) {
   return Number.isNaN(date.getTime()) ? 'Not recorded' : date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 }
 
+const upgradeCurrency = (paise, currency) => new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency
+}).format(paise / 100);
+
+function UpgradeRecoveryReview({ issue }) {
+  const [state, setState] = useState({ loading: false, evidence: null, failed: false });
+  const { loading, evidence, failed } = state;
+  async function loadEvidence() {
+    setState(current => ({ ...current, loading: true, failed: false }));
+    try {
+      setState({ loading: false, evidence: await api.adminUpgradeEvidence(issue.quote_id), failed: false });
+    } catch {
+      setState(current => ({ ...current, loading: false, failed: true }));
+    }
+  }
+  const findings = [
+    issue.proration_financial_review_reason === 'refund' && 'Refund verified',
+    issue.proration_financial_review_reason === 'dispute' && 'Dispute verified',
+    issue.proration_partial_review_at && 'Partial payment',
+    issue.paid_handoff_hold_reason && 'Mandate handoff on hold',
+    issue.recovery_review_at && 'Recovery needs review'
+  ].filter(Boolean);
+  return <article className="space-y-2 rounded-2xl border border-line bg-panel p-5 text-sm text-ink">
+    <h3 className="font-semibold">{findings.join(' · ') || 'Plan upgrade needs review'}</h3>
+    <p className="break-all text-xs text-muted">Quote {issue.quote_id} · Subscription {issue.subscription_id}</p>
+    {issue.paid_handoff_hold_reason && <p>Handoff hold reason: {issue.paid_handoff_hold_reason.replaceAll('_', ' ')}</p>}
+    {issue.paid_handoff_candidate_closed_at && <p>Replacement mandate closure verified {dateLabel(issue.paid_handoff_candidate_closed_at)} IST.</p>}
+    <button type="button" className="rounded-xl border border-line px-3 py-2 font-semibold disabled:opacity-50"
+      onClick={loadEvidence} disabled={loading}>{loading ? 'Loading payment evidence…' : evidence ? 'Refresh payment evidence' : 'View payment evidence'}</button>
+    {failed && <p role="alert">Could not load upgrade evidence. Try again.</p>}
+    {evidence && <div className="space-y-2 rounded-xl border border-line p-3">
+      <p>Quoted total {upgradeCurrency(evidence.quote.total_paise, evidence.quote.currency)} · Provider refund total {upgradeCurrency(evidence.intent.proration_provider_refunded_paise, evidence.quote.currency)}</p>
+      <p className="break-all">Payment link {evidence.intent.proration_link_id || 'pending'} · Payment {evidence.intent.proration_payment_id || 'pending'}</p>
+      <p>Original renewal date {dateLabel(evidence.quote.period_end)} IST.</p>
+      {evidence.intent.applied_at && <p>Upgrade applied {dateLabel(evidence.intent.applied_at)} IST.</p>}
+      <h4 className="font-semibold">Verified refund records</h4>
+      {evidence.refunds.length ? <ul className="space-y-1">
+        {evidence.refunds.map(refund => <li key={refund.provider_refund_id} className="break-all">
+          {refund.provider_refund_id} · {upgradeCurrency(refund.amount_paise, refund.currency)} · {dateLabel(refund.recorded_at)} IST
+        </li>)}
+      </ul> : <p>No processed refund records.</p>}
+      <h4 className="font-semibold">Dispute observations</h4>
+      {evidence.disputeObservations.length ? <ul className="space-y-1">
+        {evidence.disputeObservations.map(observation => <li key={observation.id} className="break-all">
+          {observation.provider_dispute_id} · {observation.status.replaceAll('_', ' ')} · {observation.phase.replaceAll('_', ' ')}
+          {' · '}{upgradeCurrency(observation.amount_paise, evidence.quote.currency)}
+          {' · '}{observation.amount_deducted_paise === null ? 'Deduction unreported' : `Deducted ${upgradeCurrency(observation.amount_deducted_paise, evidence.quote.currency)}`}
+          {' · '}{dateLabel(observation.observed_at)} IST
+        </li>)}
+      </ul> : <p>No verified dispute observations.</p>}
+      {evidence.truncated && <p>Showing up to 50 recent records per evidence type.</p>}
+    </div>}
+  </article>;
+}
+
 const ACTION_LABELS = {
   acknowledged: 'Acknowledged',
   provider_checked: 'Provider checked',
@@ -176,14 +231,23 @@ export function AdminBillingReview({ isTeviqAdmin }) {
   const testBillingEnabled = billingTestAvailable();
   const [state, setState] = useState({ loading: true, issues: [], scanned: 0, truncated: false, error: '' });
   const [walletState, setWalletState] = useState({ loading: true, issues: [], truncated: false, error: '' });
+  const [upgradeState, setUpgradeState] = useState({ loading: true, issues: [], truncated: false, error: false });
   const load = useCallback(async () => {
     setState(current => ({ ...current, loading: true, error: '' }));
     setWalletState(current => ({ ...current, loading: true, error: '' }));
-    const [billing, wallet] = await Promise.allSettled([api.adminBillingIssues(), api.adminWalletRechargeIssues()]);
+    setUpgradeState(current => ({ ...current, loading: true, error: false }));
+    const [billing, wallet, upgrades] = await Promise.allSettled([
+      api.adminBillingIssues(), api.adminWalletRechargeIssues(), api.adminUpgradeReviews()
+    ]);
     if (billing.status === 'fulfilled') setState({ loading: false, issues: billing.value.issues || [], scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
     else setState(current => ({ ...current, loading: false, error: billing.reason?.message || 'Request failed' }));
     if (wallet.status === 'fulfilled') setWalletState({ loading: false, issues: wallet.value.issues || [], truncated: Boolean(wallet.value.truncated), error: '' });
     else setWalletState(current => ({ ...current, loading: false, error: wallet.reason?.message || 'Request failed' }));
+    if (upgrades.status === 'fulfilled') {
+      setUpgradeState({ loading: false, issues: upgrades.value.reviews, truncated: upgrades.value.truncated, error: false });
+    } else {
+      setUpgradeState(current => ({ ...current, loading: false, error: true }));
+    }
   }, []);
 
   useEffect(() => { if (isTeviqAdmin && testBillingEnabled) void load(); }, [isTeviqAdmin, testBillingEnabled, load]);
@@ -218,6 +282,14 @@ export function AdminBillingReview({ isTeviqAdmin }) {
         <IssueActions issue={issue} />
       </article>)}
     </div>
+    <section className="space-y-3 border-t border-line pt-6" aria-labelledby="upgrade-review-heading">
+      <h2 id="upgrade-review-heading" className="text-xl font-semibold text-ink">Plan upgrade review</h2>
+      {upgradeState.loading && <p role="status" className="text-sm text-muted">Checking plan upgrades…</p>}
+      {upgradeState.error && <p role="alert" className="text-sm text-rose-600">Could not load upgrade reviews. Refresh to try again.</p>}
+      {upgradeState.truncated && <p role="alert" className="text-sm text-muted">Showing the first 50 upgrade reviews.</p>}
+      {!upgradeState.loading && !upgradeState.error && !upgradeState.issues.length && <p className="text-sm text-muted">No plan upgrades need review.</p>}
+      {upgradeState.issues.map(issue => <UpgradeRecoveryReview key={issue.quote_id} issue={issue} />)}
+    </section>
     <section className="space-y-3 border-t border-line pt-6" aria-labelledby="wallet-review-heading">
       <h2 id="wallet-review-heading" className="text-xl font-semibold text-ink">Wallet recharge review</h2>
       <p className="text-sm text-muted">Read-only recharge exceptions. Confirm payment and wallet ledger evidence with Razorpay before taking any action.</p>
