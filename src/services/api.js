@@ -134,6 +134,11 @@ export const api = {
   adminWalletRefundEvidence(rechargeId) {
     return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/refunds`, { requiresAuth: true });
   },
+  reconcileWalletRechargeRefund(rechargeId, refundId) {
+    return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/reverse-full-refund`, {
+      requiresAuth: true, method: 'POST', body: JSON.stringify({ refundId: refundId || undefined })
+    });
+  },
   recoverWalletRechargeOrder(rechargeId, orderId) { return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/recover-order`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ orderId }) }); },
   findWalletRechargeOrder(rechargeId) { return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/find-order`, { requiresAuth: true, method: 'POST' }); },
   adminBillingIssueActions(subscriptionId) { return request(`/api/admin/billing/issues/${encodeURIComponent(subscriptionId)}/actions`, { requiresAuth: true }); },

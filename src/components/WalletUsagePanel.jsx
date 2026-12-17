@@ -144,6 +144,12 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
     setRechargeMessage('Checking captured payment with Razorpay…');
     try {
       const { recharge } = await api.walletRechargeStatus(brandId, id);
+      if (recharge.refundedAt) {
+        setRechargeMessage('Full refund verified. The recharge credit has been reversed.');
+        setRechargeId('');
+        refresh(value => value + 1);
+        return;
+      }
       setRechargeMessage(recharge.status === 'paid'
         ? 'Payment verified. Your prepaid balance has been updated.'
         : 'Payment is still pending. Do not start another recharge. Check again shortly.');

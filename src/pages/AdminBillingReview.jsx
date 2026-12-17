@@ -199,10 +199,33 @@ function WalletOrderRecovery({ issue, onRecovered }) {
   </form>;
 }
 
-function WalletRefundEvidence({ rechargeId }) {
+function WalletRefundEvidence({ rechargeId, canReconcile }) {
   const [evidence, setEvidence] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [refundId, setRefundId] = useState('');
+  const [reconciling, setReconciling] = useState(false);
+  const [reconciled, setReconciled] = useState(false);
+
+  async function reconcileRefund(event) {
+    event.preventDefault();
+    setError('');
+    setReconciling(true);
+    try {
+      await api.reconcileWalletRechargeRefund(rechargeId, refundId.trim());
+      setReconciled(true);
+    } catch (error) {
+      const messages = {
+        provider_refund_not_full: 'Razorpay has not confirmed a full refund.',
+        incomplete_processed_refunds: 'The recorded refunds do not yet cover the full payment.',
+        insufficient_available_credit: 'Available wallet credit is below the original recharge credit. The review remains open.',
+        dispute_requires_review: 'A dispute is linked to this recharge. Review it before resolving the refund.',
+        wallet_recharge_unavailable: 'Refund reconciliation is currently disabled.'
+      };
+      setError(messages[error.data?.error] || 'Could not reconcile this refund. Check the payment in Razorpay and try again.');
+    } finally { setReconciling(false); }
+  }
+
   async function loadEvidence() {
     setBusy(true);
     setError('');
@@ -224,6 +247,20 @@ function WalletRefundEvidence({ rechargeId }) {
       </ul> : <p>No verified refund events are recorded for this recharge.</p>}
       {evidence.truncated && <p>Showing the 50 most recently recorded refunds.</p>}
     </div>}
+    {evidence && canReconcile && !reconciled && <form onSubmit={reconcileRefund} className="space-y-2 text-xs">
+      <p>Use this after Razorpay has processed the full refund. The original credit amount will be removed from the wallet.</p>
+      <label htmlFor={`refund-${rechargeId}`} className="block font-semibold">Razorpay refund ID (optional)</label>
+      <div className="flex flex-wrap gap-2">
+        <input id={`refund-${rechargeId}`} value={refundId} onChange={event => setRefundId(event.target.value)}
+          placeholder="rfnd_…" autoComplete="off" pattern="rfnd_[A-Za-z0-9]+"
+          className="min-w-56 rounded-lg border border-line px-3 py-2" />
+        <button type="submit" disabled={busy || reconciling} className="rounded-lg border border-line px-3 py-2 font-semibold disabled:opacity-50">
+          {reconciling ? 'Verifying refund…' : 'Reconcile full refund'}
+        </button>
+      </div>
+    </form>}
+    {reconciled && <p role="status" className="text-xs font-semibold">Full refund reconciled. Wallet credit was reversed.</p>}
+
   </div>;
 }
 
@@ -298,11 +335,11 @@ export function AdminBillingReview({ isTeviqAdmin }) {
       {walletState.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Wallet queue reached its scan limit. This list may be incomplete.</p> : null}
       {!walletState.loading && !walletState.error && walletState.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No wallet recharge exceptions found.</p> : null}
       {walletState.issues.map(issue => <article key={issue.rechargeId} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
-        <p className="font-semibold">{issue.brandId} · {({ processed_refund_webhook: 'Refund review', provider_order_creation_unresolved: 'Order creation unresolved', payment_pending_over_24h: 'Payment pending over 24 hours' })[issue.reason] || issue.reason || 'Review required'}</p>
+        <p className="font-semibold">{issue.brandId} · {({ processed_refund_webhook: 'Refund review', verified_recharge_dispute: 'Wallet payment dispute', provider_order_creation_unresolved: 'Order creation unresolved', payment_pending_over_24h: 'Payment pending over 24 hours' })[issue.reason] || issue.reason || 'Review required'}</p>
         <p className="mt-2 text-xs text-muted">Status: {issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
         <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
-        {issue.reviewRequired ? <p className="mt-2 text-xs font-semibold text-rose-700">Manual review required; the UI cannot clear this flag.</p> : null}
-        {issue.reviewRequired && <WalletRefundEvidence rechargeId={issue.rechargeId} />}
+        {issue.reviewRequired ? <p className="mt-2 text-xs font-semibold text-rose-700">Review the gateway evidence before resolving this recharge.</p> : null}
+        {issue.reviewRequired && <WalletRefundEvidence rechargeId={issue.rechargeId} canReconcile={issue.status === 'paid' && issue.reason !== 'verified_recharge_dispute'} />}
         <WalletOrderRecovery issue={issue} onRecovered={load} />
       </article>)}
     </section>
