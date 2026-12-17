@@ -117,6 +117,9 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
   }
   const openRecharge = wallet?.recharges.find(row =>
     ['intent', 'order_created'].includes(row.status));
+  const lastRechargeRefundedBeforeCredit = wallet?.recharges[0]?.status === 'refunded';
+  const rechargeStatusMessage = rechargeMessage || (lastRechargeRefundedBeforeCredit
+    ? 'Razorpay refunded your last recharge before wallet credit was added.' : '');
   async function quoteRecharge(event) {
     event.preventDefault();
     setRechargeMessage('');
@@ -145,7 +148,9 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
     try {
       const { recharge } = await api.walletRechargeStatus(brandId, id);
       if (recharge.refundedAt) {
-        setRechargeMessage('Full refund verified. The recharge credit has been reversed.');
+        setRechargeMessage(recharge.refundedBeforeCredit
+          ? 'Razorpay refunded this recharge before wallet credit was added.'
+          : 'Full refund verified. The recharge credit has been reversed.');
         setRechargeId('');
         refresh(value => value + 1);
         return;
@@ -281,7 +286,7 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
             <button type="button" disabled={rechargeBusy} onClick={startRecharge} className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{rechargeBusy ? 'Preparing…' : 'Continue to Razorpay test checkout'}</button>
           </div>}
         </>}
-        {rechargeMessage && <p role="status" aria-live="polite" className="mt-3">{rechargeMessage}</p>}
+        {rechargeStatusMessage && <p role="status" aria-live="polite" className="mt-3">{rechargeStatusMessage}</p>}
       </div>}
       {!trialOnly && billingTestAvailable() && <WalletAutoTopupPanel key={brandId} brandId={brandId} />}
       {!trialOnly && <>

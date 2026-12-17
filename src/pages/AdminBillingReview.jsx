@@ -268,6 +268,7 @@ function WalletRefundEvidence({ rechargeId, canReconcile }) {
 const RECHARGE_REASONS = {
   processed_refund_webhook: 'Refund review',
   verified_recharge_full_refund: 'Full refund needs reconciliation',
+  uncredited_refund_pending: 'Waiting for processed refund records',
   verified_recharge_dispute: 'Wallet payment dispute',
   provider_order_creation_unresolved: 'Order creation unresolved',
   payment_pending_over_24h: 'Payment pending over 24 hours'
@@ -275,12 +276,14 @@ const RECHARGE_REASONS = {
 
 function WalletRechargeReview({ issue, onRecovered }) {
   const canReconcile = issue.status === 'paid' && !issue.refundReversedAt && issue.reason !== 'verified_recharge_dispute';
+  const status = issue.refundReversedAt ? 'Credit reversed'
+    : issue.status === 'refunded' ? 'Refunded before wallet credit' : issue.status;
   return <article className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
     <p className="font-semibold">{issue.brandId} · {RECHARGE_REASONS[issue.reason] || issue.reason || 'Wallet recharge'}</p>
-    <p className="mt-2 text-xs text-muted">Status: {issue.refundReversedAt ? 'Credit reversed' : issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
+    <p className="mt-2 text-xs text-muted">Status: {status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
     <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
     {issue.reviewRequired && <p className="mt-2 text-xs font-semibold text-rose-700">Review the gateway evidence before resolving this recharge.</p>}
-    {(issue.reviewRequired || issue.status === 'paid') && <WalletRefundEvidence rechargeId={issue.rechargeId} canReconcile={canReconcile} />}
+    {(issue.reviewRequired || ['paid', 'refunded'].includes(issue.status)) && <WalletRefundEvidence rechargeId={issue.rechargeId} canReconcile={canReconcile} />}
     <WalletOrderRecovery issue={issue} onRecovered={onRecovered} />
   </article>;
 }

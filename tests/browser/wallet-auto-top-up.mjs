@@ -55,6 +55,40 @@ test('an operator can find a paid manual recharge outside the review queue and r
   assert.equal(attempts,2);
 });
 
+test('a refund before wallet credit unlocks the next manual recharge', async t => {
+  const page = await browser.newPage({ viewport:{ width:390,height:844 } });
+  t.after(() => page.close());
+  const id = '86ad871e-00c3-41f9-99a2-57a425f162f7';
+  const refundedAt = '2026-12-17T00:00:00Z';
+  let completed = false;
+  await page.route('https://wallet-api.test/api/**', async route => {
+    const request = route.request();
+    const headers = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'GET,OPTIONS' };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+    assert.equal(request.headers().authorization,'Bearer qa-only-browser-fixture');
+    const endpoint = new URL(request.url());
+    const send = (json,status=200) => route.fulfill({ status,headers,json });
+    if (endpoint.pathname.endsWith('/summary')) return send({ wallet:{
+      mode:'active',balance:{availableSubpaise:'0',reservedSubpaise:'0'},manualRechargeAvailable:true,
+      prepaidUsageEligible:true,prepaidSpendHold:false,spendingCaps:{dailyCapSubpaise:null,cycleCapSubpaise:null,businessTimezone:'Asia/Kolkata'},
+      usageAlerts:[],transactions:[],recharges:[{id,status:completed?'refunded':'order_created'}]
+    } });
+    if (endpoint.pathname.endsWith(`/recharges/${id}`)) {
+      completed=true;
+      return send({ recharge:{ id,status:'refunded',refundedAt,refundedBeforeCredit:true } });
+    }
+    return send({},503);
+  });
+  await page.goto(`${url}?owner-recharge`);
+  await page.getByRole('button',{ name:'Check payment status' }).click();
+  await page.getByText('Razorpay refunded this recharge before wallet credit was added.').waitFor();
+  await page.getByRole('button',{ name:'Get total' }).waitFor();
+  await page.reload();
+  await page.getByText('Razorpay refunded your last recharge before wallet credit was added.').waitFor();
+  assert.equal(await page.getByRole('button',{ name:'Check payment status' }).count(),0);
+});
+
 before(async () => {
   server = await createServer({
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
