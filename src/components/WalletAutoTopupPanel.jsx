@@ -100,7 +100,9 @@ export function WalletAutoTopupPanel({ brandId }) {
   const checkout = progress?.checkoutExpiresAt;
   const status = progress?.status || 'off';
   const expiredCheckout = checkout && Date.parse(checkout) <= Date.now();
-  const coolingDown = status === 'disabled' && progress?.verifiedExpiresAt == null &&
+  const hasPriorCheckout = ['earlier_standard_checkout_unresolved', 'earlier_registration_unresolved'].includes(snapshot?.setupBlock);
+  const canCheckClosure = hasPriorCheckout && status === 'disabled' && progress?.registrationCheckout === 'unconfirmed';
+  const coolingDown = !hasPriorCheckout && status === 'disabled' && progress?.verifiedExpiresAt == null &&
     progress?.registrationCheckout !== 'closed' && checkout && !expiredCheckout;
   const canStart = snapshot?.canRegister && !coolingDown && !snapshot.pendingDebit && !modalOpen &&
     ['off', 'disabled'].includes(status);
@@ -150,6 +152,9 @@ export function WalletAutoTopupPanel({ brandId }) {
     return run('status', async () => {
       const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'refresh', { signal: AbortSignal.timeout(40000) });
       setView({ ...saved, ...progress, checkoutUrl: undefined, ...next });
+      if (hasPriorCheckout || next.status === 'disabled') {
+        setSnapshot(await api.walletAutoTopupCurrent(brandId, { signal: AbortSignal.timeout(12000) }));
+      }
     });
   }
 
@@ -225,6 +230,8 @@ export function WalletAutoTopupPanel({ brandId }) {
       const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'disable', { signal: AbortSignal.timeout(40000) });
       setView({ ...progress, status: 'disabled', checkoutUrl: undefined, ...next });
       setConfirmDisable(false);
+      setSnapshot(previous => ({ ...previous, canRegister: false }));
+      setSnapshot(await api.walletAutoTopupCurrent(brandId, { signal: AbortSignal.timeout(12000) }));
     });
   }
 
@@ -248,14 +255,21 @@ export function WalletAutoTopupPanel({ brandId }) {
         ? 'The checkout link has expired. Check status to verify whether authorization finished.'
         : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
       {status === 'authorized' && progress.verifiedExpiresAt && <p className="text-muted">Mandate valid until {date(progress.verifiedExpiresAt)}.</p>}
-      {progress?.lateMandateClosed && <p className="text-muted">Razorpay confirmed the previous mandate is closed. You can start a new setup.</p>}
+      {progress?.lateMandateClosed && !hasPriorCheckout && snapshot.canRegister && <p className="text-muted">Razorpay confirmed the previous mandate is closed. You can start a new setup.</p>}
+      {hasPriorCheckout && ['disabled', 'off'].includes(status) && <div className="space-y-2">
+        <p role="status" className="text-muted">Razorpay still needs to confirm closure of an earlier checkout before you can set up Auto Top-up again.</p>
+        {!progress?.mandateCancellation && <button type="button" className={secondary} disabled={!!busy}
+          onClick={canCheckClosure ? checkAuthorization : readCurrent}>
+          {busy === 'status' ? 'Checking checkout…' : canCheckClosure ? 'Check checkout closure' : 'Refresh setup eligibility'}
+        </button>}
+      </div>}
       {status === 'disabled' && progress.mandateCancellation && <div className="space-y-2">
         <p role="status" className="text-muted">{cancellationMessages[progress.mandateCancellation]}</p>
         {progress.mandateCancellation !== 'confirmed' && <button type="button" className={secondary} disabled={!!busy}
           onClick={checkAuthorization}>{busy === 'status' ? 'Checking cancellation…' : 'Check mandate cancellation'}</button>}
       </div>}
       {coolingDown && <p className="text-muted">The earlier checkout expires at {date(checkout)}. Wait for it to expire before setting up a new mandate.</p>}
-      {!snapshot.canRegister && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
+      {!snapshot.canRegister && !hasPriorCheckout && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
       {snapshot.pendingDebit && <p className="text-muted">Pending recharge: {money(snapshot.pendingDebit.totalPaise)} · {snapshot.pendingDebit.status === 'review' ? 'Under review' : 'Awaiting confirmation'}</p>}
       {snapshot.lastRecharge && <p className="text-muted">Last captured recharge: {money(snapshot.lastRecharge.totalPaise)} on {date(snapshot.lastRecharge.completedAt)}.</p>}
       {snapshot.lastUncreditedRefund && <p role="status" className="text-muted">

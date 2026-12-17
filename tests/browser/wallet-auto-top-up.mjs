@@ -32,12 +32,16 @@ async function fixture(t, options = {}) {
   const page = await browser.newPage({ viewport: options.mobile ? { width:390,height:844 } : undefined });
   t.after(() => page.close());
   const state = { consent:null, creates:0, validations:0, expireAt:new Date(Date.now()+3600000).toISOString() };
-  if (options.lateCapture) {
+  if (options.lateCapture || options.expiredOpenedCheckout) {
     state.consent = {
       consentId:'1f42988e-5044-4843-95fe-b74fcbe6df2b', status:'late_revocation_pending',
       thresholdPaise:10000, netPaise:50000, taxPaise:9000, totalPaise:59000, cycleCapPaise:200000,
       checkoutExpiresAt:state.expireAt, verifiedExpiresAt:null, checkoutKind:'standard_checkout'
     };
+  }
+  if (options.expiredOpenedCheckout) {
+    Object.assign(state.consent, {status:'disabled', registrationCheckout:'unconfirmed',
+      checkoutExpiresAt:new Date(Date.now()-3600000).toISOString()});
   }
   await page.route('https://wallet-api.test/api/wallet-auto-top-up/**', async route => {
     const req = route.request();
@@ -52,8 +56,10 @@ async function fixture(t, options = {}) {
     const send = (json,status=200) => route.fulfill({ status,headers,json });
     if (endpoint.pathname.endsWith('/current')) {
       if (options.disabled) return route.fulfill({status:503,headers,body:'Service Unavailable'});
+      const setupBlock = options.expiredOpenedCheckout && state.consent.registrationCheckout !== 'closed'
+        ? 'earlier_standard_checkout_unresolved' : undefined;
       return send({
-        canRegister:!options.grace, consent:state.consent, pendingDebit:null, lastRecharge:null,
+        canRegister:!options.grace && !setupBlock, setupBlock, consent:state.consent, pendingDebit:null, lastRecharge:null,
         ...(options.uncreditedRefund ? {lastUncreditedRefund:{totalPaise:59000, confirmedAt:state.expireAt}} : {})
       });
     }
@@ -81,7 +87,7 @@ async function fixture(t, options = {}) {
       assert.ok(endpoint.pathname.endsWith(`/${state.consent.consentId}/refresh`));
       state.validations++;
       if (state.validations > 1) {
-        if (options.lateCapture) {
+        if (options.lateCapture || options.expiredOpenedCheckout) {
           Object.assign(state.consent, {status:'disabled', registrationCheckout:'closed', lateMandateClosed:true});
         } else {
           state.consent.status = 'authorized';
@@ -160,6 +166,22 @@ test('a late direct checkout stays disabled until provider closure and then allo
   await page.reload();
   await check.click();
   await page.getByText('Razorpay confirmed the previous mandate is closed. You can start a new setup.').waitFor();
+  await setup.waitFor();
+  assert.equal(state.validations,2);
+  assert.equal(state.creates,0);
+});
+
+test('an expired exposed checkout still blocks setup until Razorpay confirms closure', async t => {
+  const {page,state} = await fixture(t,{expiredOpenedCheckout:true,mobile:true});
+  const closure = page.getByRole('button',{name:'Check checkout closure'});
+  const setup = page.getByRole('button',{name:'Set up Auto Top-up'});
+  await closure.waitFor();
+  assert.equal(await setup.count(),0);
+  await closure.click();
+  await closure.waitFor();
+  assert.equal(await setup.count(),0);
+  await page.reload();
+  await closure.click();
   await setup.waitFor();
   assert.equal(state.validations,2);
   assert.equal(state.creates,0);
