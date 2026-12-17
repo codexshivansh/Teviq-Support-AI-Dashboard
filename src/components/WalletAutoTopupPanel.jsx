@@ -32,6 +32,7 @@ const errors = {
   wallet_mandate_consent_already_open: 'An earlier setup is open. Check its status before trying again.',
   wallet_mandate_earlier_registration_unresolved: 'An earlier Razorpay link is still within its checkout window. Wait for it to expire.',
   wallet_mandate_earlier_standard_checkout_unresolved: 'An earlier Razorpay checkout still needs to be resolved. Contact Teviq support before starting a new setup.',
+  wallet_mandate_earlier_mandate_revocation_unconfirmed: 'Cancellation of the previous UPI mandate still needs confirmation. Check its status before starting a new setup.',
   wallet_mandate_provider_evidence_mismatch: 'Razorpay has not confirmed the exact mandate details. Check again before using Auto Top-up.',
   wallet_mandate_disabled: 'This setup was turned off. Refresh its status.'
 };
@@ -100,7 +101,9 @@ export function WalletAutoTopupPanel({ brandId }) {
   const checkout = progress?.checkoutExpiresAt;
   const status = progress?.status || 'off';
   const expiredCheckout = checkout && Date.parse(checkout) <= Date.now();
+  const mandateExpired = progress?.verifiedExpiresAt && Date.parse(progress.verifiedExpiresAt) <= Date.now();
   const hasPriorCheckout = ['earlier_standard_checkout_unresolved', 'earlier_registration_unresolved'].includes(snapshot?.setupBlock);
+  const hasPriorMandate = snapshot?.setupBlock === 'earlier_mandate_revocation_unconfirmed';
   const canCheckClosure = hasPriorCheckout && status === 'disabled' && progress?.registrationCheckout === 'unconfirmed';
   const coolingDown = !hasPriorCheckout && status === 'disabled' && progress?.verifiedExpiresAt == null &&
     progress?.registrationCheckout !== 'closed' && checkout && !expiredCheckout;
@@ -121,7 +124,7 @@ export function WalletAutoTopupPanel({ brandId }) {
     if (busy) return;
     setError('');
     setBusy(label);
-    return operation().catch(issue => {
+    return operation().catch(async issue => {
       setError(errors[issue.data?.error] || (issue.status || issue.name === 'TimeoutError'
         ? 'We couldn’t confirm the update. Check the status and try again.'
         : issue.message));
@@ -129,6 +132,20 @@ export function WalletAutoTopupPanel({ brandId }) {
         setReview(null);
         setAccepted(false);
         createId.current = null;
+      }
+      if (issue.data?.error === 'wallet_mandate_earlier_mandate_revocation_unconfirmed') {
+        setEditing(false);
+        setReview(null);
+        setAccepted(false);
+        setContact({ name: '', email: '', contact: '' });
+        createId.current = null;
+        setView(null);
+        setSnapshot(previous => ({ ...previous, canRegister: false, setupBlock: 'earlier_mandate_revocation_unconfirmed' }));
+        try {
+          setSnapshot(await api.walletAutoTopupCurrent(brandId, { signal: AbortSignal.timeout(12000) }));
+        } catch {
+          // Leave setup blocked until eligibility can be checked again.
+        }
       }
     }).finally(() => setBusy(''));
   }
@@ -152,8 +169,10 @@ export function WalletAutoTopupPanel({ brandId }) {
     return run('status', async () => {
       const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'refresh', { signal: AbortSignal.timeout(40000) });
       setView({ ...saved, ...progress, checkoutUrl: undefined, ...next });
-      if (hasPriorCheckout || next.status === 'disabled') {
-        setSnapshot(await api.walletAutoTopupCurrent(brandId, { signal: AbortSignal.timeout(12000) }));
+      if (hasPriorCheckout || hasPriorMandate || next.status === 'disabled') {
+        const current = await api.walletAutoTopupCurrent(brandId, { signal: AbortSignal.timeout(12000) });
+        setSnapshot(current);
+        if (current.consent?.consentId !== progress.consentId) setView(null);
       }
     });
   }
@@ -255,6 +274,13 @@ export function WalletAutoTopupPanel({ brandId }) {
         ? 'The checkout link has expired. Check status to verify whether authorization finished.'
         : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
       {status === 'authorized' && progress.verifiedExpiresAt && <p className="text-muted">Mandate valid until {date(progress.verifiedExpiresAt)}.</p>}
+      {hasPriorMandate && ['disabled', 'off'].includes(status) && !['pending','unconfirmed'].includes(progress?.mandateCancellation) &&
+        <div className="space-y-2">
+          <p className="text-muted">Cancellation of an earlier UPI mandate still needs confirmation.</p>
+          <button type="button" className={secondary} disabled={!!busy} onClick={readCurrent}>
+            {busy === 'status' ? 'Checking setup…' : 'Refresh setup eligibility'}
+          </button>
+        </div>}
       {progress?.lateMandateClosed && !hasPriorCheckout && snapshot.canRegister && <p className="text-muted">Razorpay confirmed the previous mandate is closed. You can start a new setup.</p>}
       {hasPriorCheckout && ['disabled', 'off'].includes(status) && <div className="space-y-2">
         <p role="status" className="text-muted">Razorpay still needs to confirm closure of an earlier checkout before you can set up Auto Top-up again.</p>
@@ -264,12 +290,16 @@ export function WalletAutoTopupPanel({ brandId }) {
         </button>}
       </div>}
       {status === 'disabled' && progress.mandateCancellation && <div className="space-y-2">
-        <p role="status" className="text-muted">{cancellationMessages[progress.mandateCancellation]}</p>
-        {progress.mandateCancellation !== 'confirmed' && <button type="button" className={secondary} disabled={!!busy}
+        <p role="status" className="text-muted">{mandateExpired && progress.mandateCancellation !== 'confirmed'
+          ? 'The previous mandate has expired.' : cancellationMessages[progress.mandateCancellation]}</p>
+        {hasPriorMandate && progress.mandateCancellation !== 'confirmed' && <p className="text-muted">
+          You can set up Auto Top-up again once Razorpay confirms cancellation or the previous mandate expires.
+        </p>}
+        {!mandateExpired && progress.mandateCancellation !== 'confirmed' && <button type="button" className={secondary} disabled={!!busy}
           onClick={checkAuthorization}>{busy === 'status' ? 'Checking cancellation…' : 'Check mandate cancellation'}</button>}
       </div>}
       {coolingDown && <p className="text-muted">The earlier checkout expires at {date(checkout)}. Wait for it to expire before setting up a new mandate.</p>}
-      {!snapshot.canRegister && !hasPriorCheckout && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
+      {!snapshot.canRegister && !hasPriorCheckout && !hasPriorMandate && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
       {snapshot.pendingDebit && <p className="text-muted">Pending recharge: {money(snapshot.pendingDebit.totalPaise)} · {snapshot.pendingDebit.status === 'review' ? 'Under review' : 'Awaiting confirmation'}</p>}
       {snapshot.lastRecharge && <p className="text-muted">Last captured recharge: {money(snapshot.lastRecharge.totalPaise)} on {date(snapshot.lastRecharge.completedAt)}.</p>}
       {snapshot.lastUncreditedRefund && <p role="status" className="text-muted">

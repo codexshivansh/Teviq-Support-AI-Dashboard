@@ -121,6 +121,15 @@ async function fixture(t, options = {}) {
     Object.assign(state.consent, {status:'disabled', registrationCheckout:'unconfirmed',
       checkoutExpiresAt:new Date(Date.now()-3600000).toISOString()});
   }
+  const priorMandates = ['1f42988e-5044-4843-95fe-b74fcbe6df2b','2f42988e-5044-4843-95fe-b74fcbe6df2b'];
+  const showPriorMandate = id => {
+    state.consent = {
+      consentId:id,status:'disabled',mandateCancellation:'pending',verifiedExpiresAt:state.expireAt,
+      thresholdPaise:10000,netPaise:50000,totalPaise:59000,cycleCapPaise:200000
+    };
+  };
+  if (options.priorMandates || options.expiredPriorMandate) showPriorMandate(priorMandates[0]);
+  if (options.expiredPriorMandate) state.consent.verifiedExpiresAt = new Date(Date.now()-3600000).toISOString();
   await page.route('https://wallet-api.test/api/wallet-auto-top-up/**', async route => {
     const req = route.request();
     const headers = {
@@ -134,8 +143,12 @@ async function fixture(t, options = {}) {
     const send = (json,status=200) => route.fulfill({ status,headers,json });
     if (endpoint.pathname.endsWith('/current')) {
       if (options.disabled) return route.fulfill({status:503,headers,body:'Service Unavailable'});
-      const setupBlock = options.expiredOpenedCheckout && state.consent.registrationCheckout !== 'closed'
-        ? 'earlier_standard_checkout_unresolved' : undefined;
+      let setupBlock;
+      if (options.expiredOpenedCheckout && state.consent.registrationCheckout !== 'closed') {
+        setupBlock = 'earlier_standard_checkout_unresolved';
+      } else if ((options.priorMandates || options.createRevocationRace) && state.consent?.mandateCancellation === 'pending') {
+        setupBlock = 'earlier_mandate_revocation_unconfirmed';
+      }
       return send({
         canRegister:!options.grace && !setupBlock, setupBlock, consent:state.consent, pendingDebit:null, lastRecharge:null,
         ...(options.uncreditedRefund ? {lastUncreditedRefund:{totalPaise:59000, confirmedAt:state.expireAt}} : {})
@@ -147,6 +160,10 @@ async function fixture(t, options = {}) {
     }
     if (endpoint.pathname.endsWith('/registrations')) {
       state.creates++;
+      if (options.createRevocationRace) {
+        showPriorMandate(priorMandates[0]);
+        return send({error:'wallet_mandate_earlier_mandate_revocation_unconfirmed'},409);
+      }
       const payload = req.postDataJSON();
       assert.equal(payload.expectedTotalPaise,59000);
       assert.equal(payload.registrationAmountPaise,100);
@@ -164,6 +181,12 @@ async function fixture(t, options = {}) {
     if (endpoint.pathname.endsWith('/refresh')) {
       assert.ok(endpoint.pathname.endsWith(`/${state.consent.consentId}/refresh`));
       state.validations++;
+      if (options.priorMandates) {
+        const confirmed={...state.consent,mandateCancellation:'confirmed'};
+        if (state.consent.consentId === priorMandates[0]) showPriorMandate(priorMandates[1]);
+        else state.consent=confirmed;
+        return send(confirmed);
+      }
       if (state.validations > 1) {
         if (options.lateCapture || options.expiredOpenedCheckout) {
           Object.assign(state.consent, {status:'disabled', registrationCheckout:'closed', lateMandateClosed:true});
@@ -263,6 +286,38 @@ test('an expired exposed checkout still blocks setup until Razorpay confirms clo
   await setup.waitFor();
   assert.equal(state.validations,2);
   assert.equal(state.creates,0);
+});
+
+test('a replacement waits for each unresolved mandate and checks the next one without a reload', async t => {
+  const {page,state} = await fixture(t,{priorMandates:true,mobile:true});
+  const check=page.getByRole('button',{name:'Check mandate cancellation'});
+  const setup=page.getByRole('button',{name:'Set up Auto Top-up'});
+  await page.getByText('You can set up Auto Top-up again once Razorpay confirms cancellation or the previous mandate expires.').waitFor();
+  assert.equal(await setup.count(),0);
+  await check.click();
+  await check.waitFor();
+  assert.equal(await setup.count(),0);
+  await check.click();
+  await setup.waitFor();
+  assert.equal(state.validations,2);
+  assert.equal(state.creates,0);
+});
+
+test('a replacement rejected during submission returns to the pending mandate', async t => {
+  const {page,state} = await fixture(t,{createRevocationRace:true});
+  await prepareMandate(page);
+  await page.getByRole('button',{name:'Check mandate cancellation'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Set up Auto Top-up'}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Review your UPI mandate'}).count(),0);
+  assert.equal(state.creates,1);
+});
+
+test('a previously verified expiry permits setup and is shown in the mandate summary', async t => {
+  const {page,state} = await fixture(t,{expiredPriorMandate:true});
+  await page.getByText('The previous mandate has expired.').waitFor();
+  await page.getByRole('button',{name:'Set up Auto Top-up'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Check mandate cancellation'}).count(),0);
+  assert.equal(state.validations,0);
 });
 
 test('a fully refunded recharge shows as closed before wallet credit', async t => {
