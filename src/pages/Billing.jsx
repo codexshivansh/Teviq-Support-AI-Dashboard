@@ -518,7 +518,7 @@ function TrialBilling({ brandId }) {
         <p>{planChangeEstimate.message}</p>
       </div> : null}
     </div> : null}
-    {subscription?.paidUntil && <PaidUpgradePanel brandId={brandId} targetPlan={upgradeTarget} onApplied={() => {
+    {subscription?.paidUntil && <PaidUpgradePanel key={brandId} brandId={brandId} targetPlan={upgradeTarget} onApplied={() => {
       void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
         .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
     }} />}

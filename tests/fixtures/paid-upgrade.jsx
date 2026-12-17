@@ -5,7 +5,7 @@ import { PaidUpgradePanel } from '../../src/components/PaidUpgradePanel';
 import '../../src/styles.css';
 
 const startedAt = Date.now();
-const quote = {
+let quote = {
   id: 'qa-quote', currentPlan: 'Starter', targetPlan: 'Standard', targetPlanId: 'standard-test-v1', addedFeatures: ['whatsapp'],
   subtotalPaise: 82000, taxPaise: 14760, totalPaise: 96760, nextMonthlyPaise: 249900, currency: 'INR',
   includedTokenIncrement: '1080000', renewalAt: new Date(startedAt + 86_400_000).toISOString(),
@@ -22,6 +22,7 @@ function stage(value, extras) {
 api.paidUpgradeStatus = async () => ({ available: true, upgrade });
 api.paidUpgradeQuote = async () => {
   await new Promise(resolve => setTimeout(resolve, 1400));
+  quote = { ...quote, id: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600_000).toISOString() };
   return { quote, usage: { used: '1000', reserved: '500', available: '998500', projectedAvailable: '2078500' } };
 };
 api.paidUpgradeAction = async (_brand, _quoteId, operation, accepted) => {
@@ -30,7 +31,7 @@ api.paidUpgradeAction = async (_brand, _quoteId, operation, accepted) => {
   }
   if (operation === 'payment' && accepted.consentVersion === quote.paymentConsentVersion &&
       accepted.totalPaise === quote.totalPaise && verifiedAuthorization) {
-    return { upgrade: stage('checkout', { paymentExpiresAt: new Date(startedAt + 960_000).toISOString() }),
+    return { upgrade: stage('checkout', { paymentExpiresAt: new Date(Date.now() + 960_000).toISOString() }),
       checkoutUrl: 'https://example.invalid/qa-no-payment' };
   }
   if (operation === 'cancel') return { upgrade: stage('closed') };
