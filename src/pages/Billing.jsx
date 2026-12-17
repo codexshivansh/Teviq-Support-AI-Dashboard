@@ -3,6 +3,7 @@ import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
+import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { scheduledDowngradeOptions, awaitingDowngradePayment, downgradeRenewalFailed } from '../lib/scheduledDowngrade';
 import { watchTrialCheckout, refreshedSubscriptionMessage } from '../lib/trialCheckoutStatus';
@@ -327,6 +328,10 @@ function TrialBilling({ brandId }) {
   const renewalAuthorizationClosed = Date.now() >= renewalDeadline;
   const refundNeedsReview = subscription?.subscriptionRefundReviewRequired;
   const renewalNeedsReview = subscription?.reviewRequired || subscription?.renewalChargeReviewRequired || refundNeedsReview;
+  const upgradeTarget = isPaidPeriod && subscription?.status === 'active' && !renewal && !renewalNeedsReview &&
+    !subscription.cancelRequested && !subscription.cancelled
+    ? quotePlans.find(option => option.id === targetPlanId && option.amount_paise > subscription.amount)
+    : null;
   const downgradePaymentFailed = downgradeRenewalFailed(renewal);
   const renewalPastDue = expiredPaidCheckout && (downgradePaymentFailed ||
     (['pending', 'halted'].includes(subscription?.status) && !subscription.cancelRequested && !subscription.cancelled));
@@ -391,7 +396,7 @@ function TrialBilling({ brandId }) {
         : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
     </section>}
     {(subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
-      key={`${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
+      key={`${brandId}:${subscription.planId}:${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
@@ -513,6 +518,10 @@ function TrialBilling({ brandId }) {
         <p>{planChangeEstimate.message}</p>
       </div> : null}
     </div> : null}
+    {subscription?.paidUntil && <PaidUpgradePanel brandId={brandId} targetPlan={upgradeTarget} onApplied={() => {
+      void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
+        .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
+    }} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Verified payments</h2>
       <p className="mt-1 text-muted">Monthly payments appear here after verification.</p>
