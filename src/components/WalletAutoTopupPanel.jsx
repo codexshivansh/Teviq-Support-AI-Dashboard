@@ -258,6 +258,9 @@ export function WalletAutoTopupPanel({ brandId }) {
       {!snapshot.canRegister && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
       {snapshot.pendingDebit && <p className="text-muted">Pending recharge: {money(snapshot.pendingDebit.totalPaise)} · {snapshot.pendingDebit.status === 'review' ? 'Under review' : 'Awaiting confirmation'}</p>}
       {snapshot.lastRecharge && <p className="text-muted">Last captured recharge: {money(snapshot.lastRecharge.totalPaise)} on {date(snapshot.lastRecharge.completedAt)}.</p>}
+      {snapshot.lastUncreditedRefund && <p role="status" className="text-muted">
+        Razorpay confirmed the {money(snapshot.lastUncreditedRefund.totalPaise)} refund. The recharge closed before wallet credit.
+      </p>}
       {link && <a className={primary + ' inline-flex'} href={link} target="_blank" rel="noopener noreferrer"
         onClick={() => { openedCheckout.current = true; }}>Open Razorpay in a new tab</a>}
       {canOpenStandard && <button type="button" className={primary} disabled={!!busy || modalOpen} onClick={openStandard}>

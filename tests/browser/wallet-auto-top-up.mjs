@@ -48,7 +48,10 @@ async function fixture(t, options = {}) {
     const send = (json,status=200) => route.fulfill({ status,headers,json });
     if (endpoint.pathname.endsWith('/current')) {
       if (options.disabled) return route.fulfill({status:503,headers,body:'Service Unavailable'});
-      return send({ canRegister:!options.grace,consent:state.consent,pendingDebit:null,lastRecharge:null });
+      return send({
+        canRegister:!options.grace, consent:state.consent, pendingDebit:null, lastRecharge:null,
+        ...(options.uncreditedRefund ? {lastUncreditedRefund:{totalPaise:59000, confirmedAt:state.expireAt}} : {})
+      });
     }
     if (endpoint.pathname.endsWith('/quote')) {
       assert.equal(endpoint.searchParams.get('netPaise'),'50000');
@@ -156,4 +159,10 @@ test('a late direct checkout stays disabled until provider closure and then allo
   await setup.waitFor();
   assert.equal(state.validations,2);
   assert.equal(state.creates,0);
+});
+
+test('a fully refunded recharge shows as closed before wallet credit', async t => {
+  const {page} = await fixture(t,{uncreditedRefund:true});
+  await page.getByText(/Razorpay confirmed the ₹590\.00 refund/).waitFor();
+  assert.equal(await page.getByText(/Pending recharge|Last captured recharge/).count(),0);
 });
