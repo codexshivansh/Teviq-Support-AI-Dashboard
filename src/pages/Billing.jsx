@@ -547,7 +547,11 @@ function TrialBilling({ brandId }) {
           ? 'The old AutoPay is closed. The replacement mandate is being verified.'
           : 'Waiting for Razorpay to confirm closure of the old AutoPay.'}</p>}
         {scheduledDowngrade ? <>
-          {downgradePlan && <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>}
+          {downgradePlan && <>
+            <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>
+            {Number.isSafeInteger(downgradePlan.included_tokens_per_paid_cycle) &&
+              <p>{downgradePlan.included_tokens_per_paid_cycle.toLocaleString('en-IN')} included tokens per paid cycle.</p>}
+          </>}
           <p className="mt-2">{isPaidPeriod ? <>Your current plan remains available until {paidUntil} IST. </> : null}The lower plan starts after Teviq verifies the next cycle’s payment.</p>
           {awaitingScheduledPayment && <p role="status" className="mt-2">{downgradePaymentFailed
             ? 'The scheduled payment could not be collected.'
@@ -565,7 +569,7 @@ function TrialBilling({ brandId }) {
         {renewal && (closed || renewal.activeDowngrade) && !renewal.cancelRequested && <button type="button" disabled={busy} onClick={() => act('cancel')} className="rounded-xl border border-line px-4 py-2">{renewal.activeDowngrade ? 'Cancel plan change' : 'Cancel new mandate'}</button>}
       </div>
     </div> : null}
-    {subscription && isPaidPeriod && subscription.status === 'active' && !renewal?.activeDowngrade && quotePlans.length > 0 ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+    {subscription && isPaidPeriod && ['active', 'authenticated'].includes(subscription.status) && !renewal?.activeDowngrade && quotePlans.length > 0 ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Explore another plan</h2>
       <p className="mt-2 text-muted">Preview how a change would affect your bill and included tokens. Final payment and AutoPay terms will be shown before you confirm a change.</p>
       <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy || refundNeedsReview} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{quotePlans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || refundNeedsReview || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
@@ -588,7 +592,11 @@ function TrialBilling({ brandId }) {
         </> : currentQuote.direction === 'upgrade' ?
           <p>Monthly base price difference: ₹{(currentQuote.additionalBaseAmountPaise / 100).toLocaleString('en-IN')}.</p> :
           <p>No additional base amount due now.</p>}
-        {currentQuote.direction === 'downgrade' ? <p>Proposed change date: {paidUntil} IST, when your current paid period ends.</p> : null}
+        {currentQuote.direction === 'downgrade' && <>
+          <p>Your current paid period ends {paidUntil} IST. The lower plan starts after Teviq verifies the next payment.</p>
+          {Number.isSafeInteger(currentQuote.targetIncludedTokensPerPaidCycle) &&
+            <p>{currentQuote.targetIncludedTokensPerPaidCycle.toLocaleString('en-IN')} included tokens in the next paid cycle.</p>}
+        </>}
         {Number.isSafeInteger(currentQuote.targetMonthlyBasePaise) ? <p>New monthly base price: ₹{(currentQuote.targetMonthlyBasePaise / 100).toLocaleString('en-IN')}.</p> : null}
         <p>{planChangeEstimate.message}</p>
       </div> : null}
