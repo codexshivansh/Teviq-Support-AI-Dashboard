@@ -29,6 +29,11 @@ const errors = {
   wallet_mandate_provider_evidence_mismatch: 'Razorpay has not confirmed the exact mandate details. Check again before using Auto Top-up.',
   wallet_mandate_disabled: 'This setup was turned off. Refresh its status.'
 };
+const cancellationMessages = {
+  confirmed: 'Razorpay confirmed the UPI mandate was cancelled.',
+  pending: 'Razorpay is still processing mandate cancellation.',
+  unconfirmed: 'Mandate cancellation has yet to be confirmed by Razorpay.'
+};
 
 function paise(input) {
   const value = input.trim();
@@ -134,7 +139,7 @@ export function WalletAutoTopupPanel({ brandId }) {
   function checkAuthorization() {
     if (!progress?.consentId) return;
     return run('status', async () => {
-      const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'refresh', { signal: AbortSignal.timeout(20000) });
+      const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'refresh', { signal: AbortSignal.timeout(40000) });
       setView({ ...saved, ...progress, checkoutUrl: undefined, ...next });
     });
   }
@@ -187,8 +192,8 @@ export function WalletAutoTopupPanel({ brandId }) {
 
   function disable() {
     return run('disable', async () => {
-      await api.walletAutoTopupAction(brandId, progress.consentId, 'disable', { signal: AbortSignal.timeout(12000) });
-      setView({ ...progress, status: 'disabled', checkoutUrl: undefined });
+      const next = await api.walletAutoTopupAction(brandId, progress.consentId, 'disable', { signal: AbortSignal.timeout(40000) });
+      setView({ ...progress, status: 'disabled', checkoutUrl: undefined, ...next });
       setConfirmDisable(false);
     });
   }
@@ -213,6 +218,11 @@ export function WalletAutoTopupPanel({ brandId }) {
         ? 'The checkout link has expired. Check status to verify whether authorization finished.'
         : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
       {status === 'authorized' && progress.verifiedExpiresAt && <p className="text-muted">Mandate valid until {date(progress.verifiedExpiresAt)}.</p>}
+      {status === 'disabled' && progress.mandateCancellation && <div className="space-y-2">
+        <p role="status" className="text-muted">{cancellationMessages[progress.mandateCancellation]}</p>
+        {progress.mandateCancellation !== 'confirmed' && <button type="button" className={secondary} disabled={!!busy}
+          onClick={checkAuthorization}>{busy === 'status' ? 'Checking cancellation…' : 'Check mandate cancellation'}</button>}
+      </div>}
       {coolingDown && <p className="text-muted">The earlier checkout expires at {date(checkout)}. Wait for it to expire before setting up a new mandate.</p>}
       {!snapshot.canRegister && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
       {snapshot.pendingDebit && <p className="text-muted">Pending recharge: {money(snapshot.pendingDebit.totalPaise)} · {snapshot.pendingDebit.status === 'review' ? 'Under review' : 'Awaiting confirmation'}</p>}
