@@ -11,6 +11,50 @@ const quote = {
   netPaise:50000,taxPaise:9000,totalPaise:59000,taxBps:1800,taxPolicyVersion:'qa-v1',
   consentVersion:'wallet-auto-topup-v1',registrationAmountPaise:100,mandateDurationDays:90
 };
+
+test('an operator can find a paid manual recharge outside the review queue and reconcile a full refund', async t => {
+  const page = await browser.newPage({ viewport:{ width:390,height:844 } });
+  t.after(() => page.close());
+  const id = '2a2d8baa-2ed1-4e75-881f-2ee4506394d7';
+  const payment = 'pay_ManualFixture';
+  let attempts = 0;
+  await page.route('https://wallet-api.test/api/admin/billing/**', async route => {
+    const request = route.request();
+    const headers = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'GET,POST,OPTIONS' };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status:204,headers });
+    assert.equal(request.headers().authorization,'Bearer qa-only-browser-fixture');
+    const endpoint = new URL(request.url());
+    const send = (json,status=200) => route.fulfill({ status,headers,json });
+    if (endpoint.pathname.endsWith('/lookup')) {
+      if (endpoint.searchParams.get('reference') !== payment) return send({},404);
+      return send({ recharge:{ rechargeId:id, brandId:'wallet-qa', providerPaymentId:payment,
+        providerOrderId:'order_ManualFixture', status:'paid', totalPaise:'11800', currency:'INR',
+        createdAt:'2026-12-17T00:00:00Z', reviewRequired:false } });
+    }
+    if (endpoint.pathname.endsWith(`/${id}/refunds`)) return send({ refunds:[],truncated:false });
+    if (endpoint.pathname.endsWith(`/${id}/reverse-full-refund`)) {
+      assert.deepEqual(request.postDataJSON(),{});
+      attempts++;
+      return attempts === 1 ? send({ error:'incomplete_processed_refunds' },409) : send({ status:'reversed' });
+    }
+    return send({ issues:[],reviews:[],scanned:0,truncated:false });
+  });
+  await page.goto(`${url}?manual-refund`);
+  const input = page.getByLabel('Recharge ID or Razorpay payment ID');
+  await input.fill('pay_NoMatch');
+  await page.getByRole('button',{name:'Find manual recharge'}).click();
+  await page.getByText('No matching recharge is available in the test workspace.').waitFor();
+  await input.fill(payment);
+  await page.getByRole('button',{name:'Find manual recharge'}).click();
+  await page.getByRole('button',{name:'View verified refunds'}).click();
+  await page.getByRole('button',{name:'Reconcile full refund'}).click();
+  await page.getByText('Prepaid spending is on hold.',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'Reconcile full refund'}).click();
+  await page.getByText('Full refund reconciled. Wallet credit was reversed.').waitFor();
+  assert.equal(attempts,2);
+});
+
 before(async () => {
   server = await createServer({
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',

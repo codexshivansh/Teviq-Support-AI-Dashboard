@@ -142,6 +142,11 @@ export const api = {
     });
   },
   adminWalletRechargeIssues() { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true }); },
+  adminFindWalletRecharge(reference) {
+    return request(`/api/admin/billing/wallet-recharge-issues/lookup?reference=${encodeURIComponent(reference)}`, {
+      requiresAuth: true, cache: 'no-store'
+    });
+  },
   adminWalletRefundEvidence(rechargeId) {
     return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/refunds`, { requiresAuth: true });
   },

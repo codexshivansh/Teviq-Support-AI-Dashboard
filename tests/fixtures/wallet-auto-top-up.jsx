@@ -1,14 +1,17 @@
 import { createRoot } from 'react-dom/client';
 import { WalletAutoTopupPanel } from '../../src/components/WalletAutoTopupPanel';
 import { WalletAutoTopupRefundReview } from '../../src/components/WalletAutoTopupRefundReview';
+import { AdminBillingReview } from '../../src/pages/AdminBillingReview';
 import { setAuthTokenGetter } from '../../src/services/api';
 import '../../src/styles.css';
 
 setAuthTokenGetter(async () => 'qa-only-browser-fixture');
+const mode = new URL(window.location.href).searchParams;
+let review = <WalletAutoTopupPanel brandId="wallet-qa" />;
+if (mode.has('operator-refund')) review = <WalletAutoTopupRefundReview />;
+if (mode.has('manual-refund')) review = <AdminBillingReview isTeviqAdmin />;
 createRoot(document.getElementById('root')).render(
   <main className="mx-auto max-w-5xl px-4 py-5">
-    {new URL(window.location.href).searchParams.has('operator-refund')
-      ? <WalletAutoTopupRefundReview />
-      : <WalletAutoTopupPanel brandId="wallet-qa" />}
+    {review}
   </main>
 );

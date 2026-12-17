@@ -218,7 +218,7 @@ function WalletRefundEvidence({ rechargeId, canReconcile }) {
     } catch (error) {
       const messages = {
         provider_refund_not_full: 'Razorpay has not confirmed a full refund.',
-        incomplete_processed_refunds: 'The recorded refunds do not yet cover the full payment.',
+        incomplete_processed_refunds: 'Razorpay’s processed refund records do not yet cover the full payment. Prepaid spending is on hold.',
         insufficient_available_credit: 'Available wallet credit is below the original recharge credit. The review remains open.',
         dispute_requires_review: 'A dispute is linked to this recharge. Review it before resolving the refund.',
         wallet_recharge_unavailable: 'Refund reconciliation is currently disabled.'
@@ -249,7 +249,7 @@ function WalletRefundEvidence({ rechargeId, canReconcile }) {
       {evidence.truncated && <p>Showing the 50 most recently recorded refunds.</p>}
     </div>}
     {evidence && canReconcile && !reconciled && <form onSubmit={reconcileRefund} className="space-y-2 text-xs">
-      <p>Use this after Razorpay has processed the full refund. The original credit amount will be removed from the wallet.</p>
+      <p>Teviq verifies all processed refunds with Razorpay before reversing the original wallet credit.</p>
       <label htmlFor={`refund-${rechargeId}`} className="block font-semibold">Razorpay refund ID (optional)</label>
       <div className="flex flex-wrap gap-2">
         <input id={`refund-${rechargeId}`} value={refundId} onChange={event => setRefundId(event.target.value)}
@@ -265,11 +265,33 @@ function WalletRefundEvidence({ rechargeId, canReconcile }) {
   </div>;
 }
 
+const RECHARGE_REASONS = {
+  processed_refund_webhook: 'Refund review',
+  verified_recharge_full_refund: 'Full refund needs reconciliation',
+  verified_recharge_dispute: 'Wallet payment dispute',
+  provider_order_creation_unresolved: 'Order creation unresolved',
+  payment_pending_over_24h: 'Payment pending over 24 hours'
+};
+
+function WalletRechargeReview({ issue, onRecovered }) {
+  const canReconcile = issue.status === 'paid' && !issue.refundReversedAt && issue.reason !== 'verified_recharge_dispute';
+  return <article className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
+    <p className="font-semibold">{issue.brandId} · {RECHARGE_REASONS[issue.reason] || issue.reason || 'Wallet recharge'}</p>
+    <p className="mt-2 text-xs text-muted">Status: {issue.refundReversedAt ? 'Credit reversed' : issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
+    <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
+    {issue.reviewRequired && <p className="mt-2 text-xs font-semibold text-rose-700">Review the gateway evidence before resolving this recharge.</p>}
+    {(issue.reviewRequired || issue.status === 'paid') && <WalletRefundEvidence rechargeId={issue.rechargeId} canReconcile={canReconcile} />}
+    <WalletOrderRecovery issue={issue} onRecovered={onRecovered} />
+  </article>;
+}
+
 export function AdminBillingReview({ isTeviqAdmin }) {
   const testBillingEnabled = billingTestAvailable();
   const [state, setState] = useState({ loading: true, issues: [], scanned: 0, truncated: false, error: '' });
   const [walletState, setWalletState] = useState({ loading: true, issues: [], truncated: false, error: '' });
   const [upgradeState, setUpgradeState] = useState({ loading: true, issues: [], truncated: false, error: false });
+  const [reference, setReference] = useState('');
+  const [lookup, setLookup] = useState({ loading: false, recharge: null, error: '' });
   const load = useCallback(async () => {
     setState(current => ({ ...current, loading: true, error: '' }));
     setWalletState(current => ({ ...current, loading: true, error: '' }));
@@ -287,6 +309,22 @@ export function AdminBillingReview({ isTeviqAdmin }) {
       setUpgradeState(current => ({ ...current, loading: false, error: true }));
     }
   }, []);
+
+  async function findRecharge(event) {
+    event.preventDefault();
+    const value = reference.trim();
+    if (!value || lookup.loading) return;
+    setLookup({ loading: true, recharge: null, error: '' });
+    try {
+      const { recharge } = await api.adminFindWalletRecharge(value);
+      setLookup({ loading: false, recharge, error: '' });
+    } catch (error) {
+      const message = error.status === 404 ? 'No matching recharge is available in the test workspace.'
+        : error.status === 400 ? 'Enter the full recharge ID or Razorpay payment ID.'
+          : 'Could not look up the recharge. Try again.';
+      setLookup({ loading: false, recharge: null, error: message });
+    }
+  }
 
   useEffect(() => { if (isTeviqAdmin && testBillingEnabled) void load(); }, [isTeviqAdmin, testBillingEnabled, load]);
 
@@ -331,18 +369,27 @@ export function AdminBillingReview({ isTeviqAdmin }) {
     <section className="space-y-3 border-t border-line pt-6" aria-labelledby="wallet-review-heading">
       <h2 id="wallet-review-heading" className="text-xl font-semibold text-ink">Wallet recharge review</h2>
       <p className="text-sm text-muted">Read-only recharge exceptions. Confirm payment and wallet ledger evidence with Razorpay before taking any action.</p>
+      <form onSubmit={findRecharge} className="space-y-2 text-sm">
+        <label htmlFor="recharge-reference" className="block font-semibold text-ink">Recharge ID or Razorpay payment ID</label>
+        <div className="flex flex-wrap gap-2">
+          <input id="recharge-reference" required maxLength={104} autoComplete="off" value={reference}
+            disabled={lookup.loading} onChange={event => setReference(event.target.value)}
+            className="min-w-56 rounded-xl border border-line bg-white px-3 py-2 text-ink" />
+          <button type="submit" disabled={lookup.loading} className="rounded-xl border border-line bg-white px-3 py-2 font-semibold disabled:opacity-50">
+            {lookup.loading ? 'Finding…' : 'Find manual recharge'}
+          </button>
+          {(lookup.recharge || lookup.error) && <button type="button" className="rounded-xl px-3 py-2 font-semibold text-muted"
+            onClick={() => { setReference(''); setLookup({ loading: false, recharge: null, error: '' }); }}>Clear</button>}
+        </div>
+      </form>
+      {lookup.error && <p role="alert" className="text-sm text-rose-700">{lookup.error}</p>}
+      {lookup.recharge && <WalletRechargeReview key={lookup.recharge.rechargeId} issue={lookup.recharge} onRecovered={load} />}
       {walletState.loading ? <p role="status" className="text-sm text-muted">Checking wallet recharges…</p> : null}
       {walletState.error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Could not load wallet recharge issues: {walletState.error}</p> : null}
       {walletState.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Wallet queue reached its scan limit. This list may be incomplete.</p> : null}
       {!walletState.loading && !walletState.error && walletState.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No wallet recharge exceptions found.</p> : null}
-      {walletState.issues.map(issue => <article key={issue.rechargeId} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
-        <p className="font-semibold">{issue.brandId} · {({ processed_refund_webhook: 'Refund review', verified_recharge_dispute: 'Wallet payment dispute', provider_order_creation_unresolved: 'Order creation unresolved', payment_pending_over_24h: 'Payment pending over 24 hours' })[issue.reason] || issue.reason || 'Review required'}</p>
-        <p className="mt-2 text-xs text-muted">Status: {issue.status} · Amount: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: issue.currency || 'INR' }).format(Number(issue.totalPaise) / 100)} · Created: {dateLabel(issue.createdAt)} IST</p>
-        <p className="mt-1 break-all text-xs text-muted">Recharge: {issue.rechargeId} · Provider order: {issue.providerOrderId || 'not recorded'} · Provider payment: {issue.providerPaymentId || 'not recorded'}</p>
-        {issue.reviewRequired ? <p className="mt-2 text-xs font-semibold text-rose-700">Review the gateway evidence before resolving this recharge.</p> : null}
-        {issue.reviewRequired && <WalletRefundEvidence rechargeId={issue.rechargeId} canReconcile={issue.status === 'paid' && issue.reason !== 'verified_recharge_dispute'} />}
-        <WalletOrderRecovery issue={issue} onRecovered={load} />
-      </article>)}
+      {walletState.issues.filter(issue => issue.rechargeId !== lookup.recharge?.rechargeId).map(issue =>
+        <WalletRechargeReview key={issue.rechargeId} issue={issue} onRecovered={load} />)}
     </section>
     <WalletAutoTopupRefundReview />
   </section>;
