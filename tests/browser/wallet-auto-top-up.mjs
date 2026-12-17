@@ -166,3 +166,50 @@ test('a fully refunded recharge shows as closed before wallet credit', async t =
   await page.getByText(/Razorpay confirmed the ₹590\.00 refund/).waitFor();
   assert.equal(await page.getByText(/Pending recharge|Last captured recharge/).count(),0);
 });
+
+test('an operator can find a credited recharge by receipt and verify a missed full refund', async t => {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  t.after(() => page.close());
+  const id='1f42988e-5044-4843-95fe-b74fcbe6df2b';
+  const endpoint=`https://wallet-api.test/api/admin/billing/wallet-auto-topup-reviews/${id}`;
+  let attempts=0;
+  await page.route('https://wallet-api.test/api/admin/billing/wallet-auto-topup-reviews/**',async route => {
+    const req=route.request();
+    const headers={
+      'access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type',
+      'access-control-allow-methods':'GET,POST,OPTIONS'
+    };
+    if (req.method()==='OPTIONS') return route.fulfill({status:204,headers});
+    assert.equal(req.headers().authorization,'Bearer qa-only-browser-fixture');
+    if (req.method()==='GET') {
+      assert.equal(req.url(),endpoint);
+      return route.fulfill({headers,json:{
+        reservation:{id,brand_id:'wallet-qa',provider_order_id:'order_Staging',provider_payment_id:'pay_Staging',
+          completed_at:'2026-12-17T07:00:00Z',currency:'INR',total_paise:59000},
+        adjustments:[],disputes:[],reversal:null,truncated:false
+      }});
+    }
+    assert.equal(req.method(),'POST');
+    assert.equal(req.url(),endpoint+'/reverse-full-refund');
+    attempts++;
+    return route.fulfill(attempts===1
+      ? {status:409,headers,json:{error:'insufficient_available_credit'}}
+      : {headers,json:{status:'reversed'}});
+  });
+  await page.goto(url+'?operator-refund');
+  const reference=page.getByRole('textbox',{name:'Razorpay order receipt or reservation ID'});
+  await reference.fill('wa_invalid');
+  await page.getByRole('button',{name:'Find recharge'}).click();
+  await page.getByRole('alert').getByText('Enter a valid Razorpay order receipt or reservation ID.').waitFor();
+  await reference.fill('wa_'+id.replaceAll('-',''));
+  await page.getByRole('button',{name:'Find recharge'}).click();
+  await page.getByText('Recharge was credited to the wallet.').waitFor();
+  const reverse=page.getByRole('button',{name:'Verify full refund and reverse wallet credit'});
+  assert.equal(attempts,0);
+  await reverse.click();
+  await page.getByRole('alert').getByText(/Available wallet credit is below/).waitFor();
+  await reverse.click();
+  await page.getByRole('status').getByText('Full refund reconciled. Wallet credit was reversed.').waitFor();
+  assert.equal(await reverse.count(),0);
+  assert.equal(attempts,2);
+});

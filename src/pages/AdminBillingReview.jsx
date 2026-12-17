@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../services/api';
+import { WalletAutoTopupRefundReview } from '../components/WalletAutoTopupRefundReview';
 import { billingTestAvailable } from '../lib/billingTest';
 
 const REASONS = {
@@ -343,5 +344,6 @@ export function AdminBillingReview({ isTeviqAdmin }) {
         <WalletOrderRecovery issue={issue} onRecovered={load} />
       </article>)}
     </section>
+    <WalletAutoTopupRefundReview />
   </section>;
 }

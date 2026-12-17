@@ -130,6 +130,16 @@ export const api = {
   adminUpgradeEvidence(quoteId) {
     return request(`/api/admin/billing/upgrade-reviews/${encodeURIComponent(quoteId)}`, { requiresAuth: true, cache: 'no-store' });
   },
+  adminWalletAutoTopupEvidence(reservationId) {
+    return request(`/api/admin/billing/wallet-auto-topup-reviews/${encodeURIComponent(reservationId)}`, {
+      requiresAuth: true, cache: 'no-store'
+    });
+  },
+  reconcileWalletAutoTopupRefund(reservationId) {
+    return request(`/api/admin/billing/wallet-auto-topup-reviews/${encodeURIComponent(reservationId)}/reverse-full-refund`, {
+      requiresAuth: true, method: 'POST', cache: 'no-store'
+    });
+  },
   adminWalletRechargeIssues() { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true }); },
   adminWalletRefundEvidence(rechargeId) {
     return request(`/api/admin/billing/wallet-recharge-issues/${encodeURIComponent(rechargeId)}/refunds`, { requiresAuth: true });
