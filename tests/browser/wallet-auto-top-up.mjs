@@ -237,3 +237,21 @@ test('billing blocks an unverified business until eligibility is confirmed', asy
   await page.getByText(/This business has already used its free trial/).waitFor();
   assert.equal(await page.getByRole('radio').count(),0);
 });
+
+test('billing shows verified retention after expiry and clears it on paid reactivation', async t => {
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  t.after(() => page.close());
+  await page.route('https://wallet-api.test/api/**', route => route.fulfill({
+    headers:{'access-control-allow-origin':'*'},json:{payments:[],renewal:null}
+  }));
+  const billingUrl=new URL('/tests/fixtures/billing-preview.html?retention=retained',url);
+  await page.goto(billingUrl.href);
+  const retention=page.getByRole('region',{name:'Workspace data retention'});
+  await retention.getByText(/90-day retention window through/).waitFor();
+  await page.getByRole('button',{name:'Refresh status',exact:true}).click();
+  await retention.waitFor({state:'detached'});
+  billingUrl.searchParams.set('retention','needs_review');
+  await page.goto(billingUrl.href);
+  await retention.getByText(/confirm your workspace’s retention dates/).waitFor();
+  assert.equal(await retention.getByText(/90-day retention window through/).count(),0);
+});

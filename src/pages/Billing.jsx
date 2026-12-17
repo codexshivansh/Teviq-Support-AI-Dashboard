@@ -27,6 +27,38 @@ export function Billing({ brandId }) {
     : <p role="status" className="rounded-2xl border border-line p-5 text-ink">Billing test is unavailable on this site.</p>;
 }
 
+function WorkspaceRetention({ brandId, subscription }) {
+  const [retention, setRetention] = useState(null);
+  useEffect(() => {
+    const request = new AbortController();
+    setRetention(null);
+    api.workspaceRetention(brandId, { signal: request.signal }).then(({ retention: next }) => {
+      if (!request.signal.aborted) setRetention(next);
+    }).catch(error => {
+      if (!request.signal.aborted && error.status !== 404) setRetention({ status: 'unavailable' });
+    });
+    return () => request.abort();
+  }, [brandId, subscription]);
+
+  if (!retention) return null;
+  const date = retention.retainUntil || retention.graceEndsAt;
+  const label = date ? new Date(date).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'
+  }) + ' IST' : '';
+  const message = {
+    retained: `Your workspace configuration and conversations are in the 90-day retention window through ${label}. Paid reactivation during this window restores access to retained data.`,
+    review_due: `The 90-day retention window ended ${label}. Contact Teviq support about your workspace data.`,
+    grace: `Your current grace period is scheduled through ${label}. The retention window starts when access ends.`,
+    needs_review: 'Contact Teviq support to confirm your workspace’s retention dates.',
+    unavailable: 'Retention status is temporarily unavailable. Refresh billing to check again.'
+  }[retention.status];
+  if (!message) return null;
+  return <section aria-label="Workspace data retention" className="space-y-1 rounded-2xl border border-line bg-panel p-5 text-sm">
+    <h2 className="font-semibold">Workspace data retention</h2>
+    <p role="status" className="text-muted">{message}</p>
+  </section>;
+}
+
 function TrialBilling({ brandId }) {
   const selected = rememberPurchase(window.location.search, sessionStorage);
   const [plans, setPlans] = useState([]);
@@ -435,6 +467,9 @@ function TrialBilling({ brandId }) {
       {recoveryUrl ? <a href={recoveryUrl} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Open Razorpay recovery</a>
         : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
     </section>}
+    {(expiredPaidCheckout || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
+      <WorkspaceRetention key={`${subscription.id}:${subscription.paidUntil || trialEndAt}:${subscription.cancelled}:${subscription.cancelRequested}`}
+        brandId={brandId} subscription={subscription} />}
     {(subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
       key={`${brandId}:${subscription.planId}:${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
