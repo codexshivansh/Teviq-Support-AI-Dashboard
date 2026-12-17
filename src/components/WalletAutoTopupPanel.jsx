@@ -23,6 +23,7 @@ const messages = {
   cancellation_initiated: 'Razorpay is processing cancellation.',
   checkout_closed: 'This setup is closed. Check its status before continuing.',
   review_required: 'A registration payment needs review. Auto Top-up cannot activate from this payment.',
+  late_revocation_pending: 'Razorpay received the registration after setup closed. Auto Top-up is off while we verify that the mandate is closed.',
   registration_refunded: 'Razorpay refunded the registration payment. Auto Top-up is unavailable on this setup.'
 };
 const errors = {
@@ -99,7 +100,8 @@ export function WalletAutoTopupPanel({ brandId }) {
   const checkout = progress?.checkoutExpiresAt;
   const status = progress?.status || 'off';
   const expiredCheckout = checkout && Date.parse(checkout) <= Date.now();
-  const coolingDown = status === 'disabled' && progress?.verifiedExpiresAt == null && checkout && !expiredCheckout;
+  const coolingDown = status === 'disabled' && progress?.verifiedExpiresAt == null &&
+    progress?.registrationCheckout !== 'closed' && checkout && !expiredCheckout;
   const canStart = snapshot?.canRegister && !coolingDown && !snapshot.pendingDebit && !modalOpen &&
     ['off', 'disabled'].includes(status);
   const canOpenStandard = progress?.checkoutKind === 'standard_checkout' && status === 'awaiting_authorization' && !expiredCheckout;
@@ -246,6 +248,7 @@ export function WalletAutoTopupPanel({ brandId }) {
         ? 'The checkout link has expired. Check status to verify whether authorization finished.'
         : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
       {status === 'authorized' && progress.verifiedExpiresAt && <p className="text-muted">Mandate valid until {date(progress.verifiedExpiresAt)}.</p>}
+      {progress?.lateMandateClosed && <p className="text-muted">Razorpay confirmed the previous mandate is closed. You can start a new setup.</p>}
       {status === 'disabled' && progress.mandateCancellation && <div className="space-y-2">
         <p role="status" className="text-muted">{cancellationMessages[progress.mandateCancellation]}</p>
         {progress.mandateCancellation !== 'confirmed' && <button type="button" className={secondary} disabled={!!busy}
@@ -261,8 +264,11 @@ export function WalletAutoTopupPanel({ brandId }) {
         {busy === 'checkout' ? 'Opening Razorpay…' : 'Authorize in Razorpay'}
       </button>}
       {progress?.consentId && status !== 'disabled' && <div className="flex flex-wrap gap-2">
-        <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={checkAuthorization}>{busy === 'status' ? 'Checking authorization…' : 'Check authorization'}</button>
-        {!confirmDisable && <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={() => setConfirmDisable(true)}>Turn off Auto Top-up</button>}
+        <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={checkAuthorization}>
+          {status === 'late_revocation_pending' ? (busy === 'status' ? 'Checking mandate closure…' : 'Check mandate closure')
+            : (busy === 'status' ? 'Checking authorization…' : 'Check authorization')}
+        </button>
+        {!confirmDisable && status !== 'late_revocation_pending' && <button type="button" className={secondary} disabled={!!busy || modalOpen} onClick={() => setConfirmDisable(true)}>Turn off Auto Top-up</button>}
       </div>}
       {confirmDisable && <div className="rounded-xl border border-line p-3">
         <p>Existing prepaid credit stays available. A submitted debit may still finish.</p>
