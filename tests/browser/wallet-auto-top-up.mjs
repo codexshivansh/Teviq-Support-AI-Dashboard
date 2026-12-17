@@ -14,7 +14,11 @@ const quote = {
 before(async () => {
   server = await createServer({
     server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
-    define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://wallet-api.test') }
+    define: {
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify('https://wallet-api.test'),
+      'import.meta.env.VITE_BILLING_TEST_ENABLED': JSON.stringify('true'),
+      'import.meta.env.VITE_TEST_DASHBOARD_URL': 'window.location.origin'
+    }
   });
   await server.listen();
   url = new URL('/tests/fixtures/wallet-auto-top-up.html', server.resolvedUrls.local[0]).href;
@@ -212,4 +216,24 @@ test('an operator can find a credited recharge by receipt and verify a missed fu
   await page.getByRole('status').getByText('Full refund reconciled. Wallet credit was reversed.').waitFor();
   assert.equal(await reverse.count(),0);
   assert.equal(attempts,2);
+});
+
+test('billing blocks an unverified business until eligibility is confirmed', async t => {
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  t.after(() => page.close());
+  await page.route('https://wallet-api.test/api/subscriptions/**', route => route.fulfill({
+    headers:{'access-control-allow-origin':'*'},json:{payments:[],renewal:null}
+  }));
+  const billingUrl=new URL('/tests/fixtures/billing-preview.html',url);
+  billingUrl.searchParams.set('eligibility','verification_required');
+  await page.goto(billingUrl.href);
+  await page.getByText(/Verify this business before starting a free trial/).waitFor();
+  assert.equal(await page.getByRole('radio').count(),0);
+  await page.getByRole('button',{name:'Check trial eligibility'}).click();
+  await page.getByRole('radio').first().waitFor();
+  assert.equal(await page.getByText(/Verify this business before starting a free trial/).count(),0);
+  billingUrl.searchParams.set('eligibility','used');
+  await page.goto(billingUrl.href);
+  await page.getByText(/This business has already used its free trial/).waitFor();
+  assert.equal(await page.getByRole('radio').count(),0);
 });
