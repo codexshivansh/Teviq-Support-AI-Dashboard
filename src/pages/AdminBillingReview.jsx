@@ -269,13 +269,15 @@ const RECHARGE_REASONS = {
   processed_refund_webhook: 'Refund review',
   verified_recharge_full_refund: 'Full refund needs reconciliation',
   uncredited_refund_pending: 'Waiting for processed refund records',
+  wallet_refund_payment_conflict: 'Refund records reference different payments',
   verified_recharge_dispute: 'Wallet payment dispute',
   provider_order_creation_unresolved: 'Order creation unresolved',
   payment_pending_over_24h: 'Payment pending over 24 hours'
 };
 
 function WalletRechargeReview({ issue, onRecovered }) {
-  const canReconcile = issue.status === 'paid' && !issue.refundReversedAt && issue.reason !== 'verified_recharge_dispute';
+  const canReconcile = issue.status === 'paid' && !issue.refundReversedAt &&
+    !['verified_recharge_dispute', 'wallet_refund_payment_conflict'].includes(issue.reason);
   const status = issue.refundReversedAt ? 'Credit reversed'
     : issue.status === 'refunded' ? 'Refunded before wallet credit' : issue.status;
   return <article className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
