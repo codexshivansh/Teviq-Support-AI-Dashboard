@@ -110,7 +110,7 @@ async function fixture(t, options = {}) {
   const page = await browser.newPage({ viewport: options.mobile ? { width:390,height:844 } : undefined });
   t.after(() => page.close());
   const state = { consent:null, creates:0, validations:0, expireAt:new Date(Date.now()+3600000).toISOString() };
-  if (options.lateCapture || options.expiredOpenedCheckout) {
+  if (options.lateCapture || options.expiredOpenedCheckout || options.enrollmentPaused) {
     state.consent = {
       consentId:'1f42988e-5044-4843-95fe-b74fcbe6df2b', status:'late_revocation_pending',
       thresholdPaise:10000, netPaise:50000, taxPaise:9000, totalPaise:59000, cycleCapPaise:200000,
@@ -120,6 +120,9 @@ async function fixture(t, options = {}) {
   if (options.expiredOpenedCheckout) {
     Object.assign(state.consent, {status:'disabled', registrationCheckout:'unconfirmed',
       checkoutExpiresAt:new Date(Date.now()-3600000).toISOString()});
+  }
+  if (options.enrollmentPaused) {
+    Object.assign(state.consent, {status:'awaiting_authorization', checkoutPaused:true});
   }
   const priorMandates = ['1f42988e-5044-4843-95fe-b74fcbe6df2b','2f42988e-5044-4843-95fe-b74fcbe6df2b'];
   const showPriorMandate = id => {
@@ -150,7 +153,9 @@ async function fixture(t, options = {}) {
         setupBlock = 'earlier_mandate_revocation_unconfirmed';
       }
       return send({
-        canRegister:!options.grace && !setupBlock, setupBlock, consent:state.consent, pendingDebit:null, lastRecharge:null,
+        canRegister:!options.grace && !options.enrollmentPaused && !setupBlock, setupBlock,
+        consent:state.consent, pendingDebit:null, lastRecharge:null,
+        ...(options.enrollmentPaused ? {enrollmentPaused:true} : {}),
         ...(options.uncreditedRefund ? {lastUncreditedRefund:{totalPaise:59000, confirmedAt:state.expireAt}} : {})
       });
     }
@@ -195,7 +200,7 @@ async function fixture(t, options = {}) {
           state.consent.verifiedExpiresAt = new Date(Date.now()+90*86400000).toISOString();
         }
       }
-      return send({ ...state.consent, ...(state.consent.status==='awaiting_authorization' ? {checkoutUrl} : {}) });
+      return send({ ...state.consent, ...(state.consent.status==='awaiting_authorization' && !options.enrollmentPaused ? {checkoutUrl} : {}) });
     }
     if (endpoint.pathname.endsWith('/disable')) {
       state.consent.status = 'disabled';
@@ -409,4 +414,21 @@ test('billing shows verified retention after expiry and clears it on paid reacti
   await page.goto(billingUrl.href);
   await retention.getByText(/confirm your workspace’s retention dates/).waitFor();
   assert.equal(await retention.getByText(/90-day retention window through/).count(),0);
+});
+
+test('a checkout pause keeps authorization checks and consent cancellation available', async t => {
+  const {page, state} = await fixture(t,{enrollmentPaused:true});
+  await page.getByText(/Checkout is paused/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Set up Auto Top-up'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Authorize in Razorpay'}).count(),0);
+  assert.equal(await page.getByRole('link',{name:'Open Razorpay in a new tab'}).count(),0);
+  const check = page.getByRole('button',{name:'Check authorization'});
+  await check.click();
+  await check.waitFor();
+  assert.equal(state.validations,1);
+  await page.getByRole('button',{name:'Turn off Auto Top-up'}).click();
+  await page.getByRole('button',{name:'Confirm turn off'}).click();
+  await page.getByText('Auto Top-up is off.',{exact:true}).waitFor();
+  await page.getByText('New Auto Top-up setup is paused.',{exact:true}).waitFor();
+  assert.equal(state.creates,0);
 });

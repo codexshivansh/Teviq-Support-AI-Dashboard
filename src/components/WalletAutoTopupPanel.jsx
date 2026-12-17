@@ -27,6 +27,7 @@ const messages = {
   registration_refunded: 'Razorpay refunded the registration payment. Auto Top-up is unavailable on this setup.'
 };
 const errors = {
+  wallet_mandate_unavailable: 'Auto Top-up setup is paused or temporarily unavailable.',
   wallet_mandate_quote_changed: 'The recharge terms changed. Review the current total and give fresh consent.',
   wallet_mandate_paid_cycle_required: 'Auto Top-up setup requires a verified paid subscription.',
   wallet_mandate_consent_already_open: 'An earlier setup is open. Check its status before trying again.',
@@ -109,8 +110,10 @@ export function WalletAutoTopupPanel({ brandId }) {
     progress?.registrationCheckout !== 'closed' && checkout && !expiredCheckout;
   const canStart = snapshot?.canRegister && !coolingDown && !snapshot.pendingDebit && !modalOpen &&
     ['off', 'disabled'].includes(status);
-  const canOpenStandard = progress?.checkoutKind === 'standard_checkout' && status === 'awaiting_authorization' && !expiredCheckout;
-  const link = status === 'awaiting_authorization' && !expiredCheckout ? validCheckout(progress?.checkoutUrl) : '';
+  const checkoutPaused = progress?.checkoutPaused ?? snapshot?.enrollmentPaused;
+  const canAuthorize = status === 'awaiting_authorization' && !expiredCheckout && !checkoutPaused;
+  const canOpenStandard = canAuthorize && progress?.checkoutKind === 'standard_checkout';
+  const link = canAuthorize ? validCheckout(progress?.checkoutUrl) : '';
 
   useEffect(() => {
     if (!checkout) return;
@@ -272,7 +275,9 @@ export function WalletAutoTopupPanel({ brandId }) {
       </dl>}
       {status !== 'off' && <p role="status" aria-live="polite">{expiredCheckout && status === 'awaiting_authorization'
         ? 'The checkout link has expired. Check status to verify whether authorization finished.'
-        : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
+        : checkoutPaused && status === 'awaiting_authorization'
+          ? 'Checkout is paused. You can check authorization or turn off Auto Top-up.'
+          : messages[status] || 'Check the current Razorpay mandate status.'}</p>}
       {status === 'authorized' && progress.verifiedExpiresAt && <p className="text-muted">Mandate valid until {date(progress.verifiedExpiresAt)}.</p>}
       {hasPriorMandate && ['disabled', 'off'].includes(status) && !['pending','unconfirmed'].includes(progress?.mandateCancellation) &&
         <div className="space-y-2">
@@ -299,7 +304,9 @@ export function WalletAutoTopupPanel({ brandId }) {
           onClick={checkAuthorization}>{busy === 'status' ? 'Checking cancellation…' : 'Check mandate cancellation'}</button>}
       </div>}
       {coolingDown && <p className="text-muted">The earlier checkout expires at {date(checkout)}. Wait for it to expire before setting up a new mandate.</p>}
-      {!snapshot.canRegister && !hasPriorCheckout && !hasPriorMandate && status === 'off' && <p className="text-muted">Setup is available with a verified paid subscription.</p>}
+      {snapshot.enrollmentPaused && status !== 'awaiting_authorization' && <p className="text-muted">New Auto Top-up setup is paused.</p>}
+      {!snapshot.canRegister && !snapshot.enrollmentPaused && !hasPriorCheckout && !hasPriorMandate && status === 'off' &&
+        <p className="text-muted">Setup is available with a verified paid subscription.</p>}
       {snapshot.pendingDebit && <p className="text-muted">Pending recharge: {money(snapshot.pendingDebit.totalPaise)} · {snapshot.pendingDebit.status === 'review' ? 'Under review' : 'Awaiting confirmation'}</p>}
       {snapshot.lastRecharge && <p className="text-muted">Last captured recharge: {money(snapshot.lastRecharge.totalPaise)} on {date(snapshot.lastRecharge.completedAt)}.</p>}
       {snapshot.lastUncreditedRefund && <p role="status" className="text-muted">
