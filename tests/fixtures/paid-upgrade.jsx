@@ -5,6 +5,7 @@ import { PaidUpgradePanel } from '../../src/components/PaidUpgradePanel';
 import '../../src/styles.css';
 
 const startedAt = Date.now();
+const scenario = new URLSearchParams(location.search).get('scenario');
 let quote = {
   id: 'qa-quote', currentPlan: 'Starter', targetPlan: 'Standard', targetPlanId: 'standard-test-v1', addedFeatures: ['whatsapp'],
   subtotalPaise: 82000, taxPaise: 14760, totalPaise: 96760, nextMonthlyPaise: 249900, currency: 'INR',
@@ -19,7 +20,14 @@ function stage(value, extras) {
   return upgrade;
 }
 
-api.paidUpgradeStatus = async () => ({ available: true, upgrade });
+let initialStatus = true;
+api.paidUpgradeStatus = async () => {
+  if (initialStatus) {
+    initialStatus = false;
+    if (scenario === 'initial-status-error') throw new Error('Simulated status error');
+  }
+  return { available: true, upgrade };
+};
 api.paidUpgradeQuote = async () => {
   await new Promise(resolve => setTimeout(resolve, 1400));
   quote = { ...quote, id: crypto.randomUUID(), expiresAt: new Date(Date.now() + 600_000).toISOString() };
@@ -35,6 +43,12 @@ api.paidUpgradeAction = async (_brand, _quoteId, operation, accepted) => {
       checkoutUrl: 'https://example.invalid/qa-no-payment' };
   }
   if (operation === 'cancel') return { upgrade: stage('closed') };
+  if (operation === 'refresh' && scenario === 'slow-authorization') {
+    // Return the old response after the client timeout, even if it aborted.
+    const old = upgrade;
+    await new Promise(resolve => setTimeout(resolve, 28_000));
+    return { upgrade: old };
+  }
   if (operation === 'refresh' && upgrade?.stage === 'checkout') return { upgrade: stage('applying') };
   if (operation === 'refresh' && upgrade?.stage === 'applying') return { upgrade: stage('applied', { applied: true }) };
   return { upgrade: verifiedAuthorization ? stage('payment') : upgrade };
@@ -47,6 +61,7 @@ window.Razorpay = class {
       verifiedAuthorization = true;
       sessionStorage.setItem('qa-autoPay', 'verified');
       this.options.handler();
+      if (scenario === 'slow-authorization') setTimeout(() => stage('payment'), 22_000);
     }, 900);
   }
 };

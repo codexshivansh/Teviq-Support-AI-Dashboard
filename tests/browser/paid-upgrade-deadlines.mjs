@@ -16,11 +16,11 @@ after(async () => {
   try { await browser?.close(); } finally { await server?.close(); }
 });
 
-async function openQuote(t) {
+async function openQuote(t, scenario) {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.clock.install();
-  await page.goto(url);
+  await page.goto(scenario ? `${url}?scenario=${scenario}` : url);
   await page.getByRole('button', { name: 'Get exact quote for Standard' }).click();
   await page.getByRole('checkbox').waitFor();
   return page;
@@ -65,4 +65,26 @@ test('an issued link uses its own deadline and disappears at expiry', async t =>
   await page.getByRole('heading', { name: 'Checking the upgrade deadline' }).waitFor();
   assert.equal(await link.count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Recover Razorpay payment link' }).count(), 0);
+});
+
+test('a slow authorization response unlocks payment only after read-back and cannot undo a verified state', async t => {
+  const page = await openQuote(t, 'slow-authorization');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue to AutoPay' }).click();
+  await page.getByText('Checking with Razorpay…').waitFor();
+  await page.clock.runFor(16_000);
+  assert.equal(await page.getByRole('button', { name: 'Prepare Razorpay payment' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Check upgrade status' }).isEnabled(), true);
+  await page.clock.runFor(15_000);
+  await page.getByRole('heading', { name: 'AutoPay verified' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Prepare Razorpay payment' }).isDisabled(), true);
+  assert.equal(await page.getByRole('checkbox').isChecked(), false);
+});
+
+test('a failed initial status read exposes an in-place retry', async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(`${url}?scenario=initial-status-error`);
+  await page.getByRole('button', { name: 'Retry loading upgrade status' }).click();
+  await page.getByRole('button', { name: 'Get exact quote for Standard' }).waitFor();
 });

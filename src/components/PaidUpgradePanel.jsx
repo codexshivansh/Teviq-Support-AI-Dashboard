@@ -29,6 +29,28 @@ function consent(quote, version) {
   return { consentVersion: version, totalPaise: quote.totalPaise, currency: quote.currency };
 }
 
+async function requestWithDeadline(request, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      request(controller.signal),
+      new Promise((_, reject) => {
+        timer = window.setTimeout(() => {
+          reject(new Error('The status check is taking longer than expected. Check the latest status before continuing.'));
+          controller.abort();
+        }, timeoutMs);
+      })
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function readUpgradeStatus(brandId) {
+  return requestWithDeadline(signal => api.paidUpgradeStatus(brandId, { signal }), 8000);
+}
+
 function QuoteSummary({ quote, usage, paymentExpiresAt }) {
   const amount = money(quote.totalPaise);
   return <>
@@ -57,6 +79,8 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   const [checkoutUrl, setCheckoutUrl] = useState('');
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState('');
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const [authorizationCheck, setAuthorizationCheck] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const running = useRef(false);
@@ -66,13 +90,14 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   useEffect(() => { notifyApplied.current = onApplied; }, [onApplied]);
 
   useEffect(() => {
+    let active = true;
     alive.current = true;
-    api.paidUpgradeStatus(brandId).then(result => {
-      if (!alive.current) return;
+    readUpgradeStatus(brandId).then(result => {
+      if (!active) return;
       setAvailable(result.available);
       setUpgrade(result.upgrade);
-    }).catch(() => {});
-    return () => { alive.current = false; };
+    }).catch(() => { if (active) setStatusUnavailable(true); });
+    return () => { active = false; alive.current = false; };
   }, [brandId]);
 
   const selectedDraft = draft?.targetId === targetPlan?.id ? draft : null;
@@ -84,6 +109,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   const expired = Date.now() >= deadlineMs;
   const stage = expired && ['authorize', 'payment', 'checkout'].includes(providerStage)
     ? 'deadline_passed' : providerStage;
+  const watchingAuthorization = stage === 'authorize' && authorizationCheck === upgrade.quote.id;
 
   useEffect(() => {
     if (!Number.isFinite(deadlineMs)) return;
@@ -104,7 +130,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   }, [appliedId]);
 
   useEffect(() => {
-    if (!waiting.has(stage) || pending) return;
+    if ((!waiting.has(stage) && !watchingAuthorization) || pending) return;
     let active = true;
     let inFlight = false;
     let checks = 0;
@@ -113,24 +139,25 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
       if (++checks >= 6) window.clearInterval(timer);
       inFlight = true;
       try {
-        const result = await api.paidUpgradeStatus(brandId);
-        if (active) {
+        const result = await readUpgradeStatus(brandId);
+        if (active && !running.current) {
           setAvailable(result.available);
           setUpgrade(result.upgrade);
           if (result.upgrade?.stage !== 'checkout') setCheckoutUrl('');
+          if (watchingAuthorization && result.upgrade?.stage !== 'authorize') setMessage('');
         }
       } catch { /* Check status remains available after the polling window. */ }
       finally { inFlight = false; }
-    }, 10_000);
+    }, watchingAuthorization ? 5000 : 10_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [brandId, pending, stage]);
+  }, [brandId, pending, stage, watchingAuthorization]);
 
   useEffect(() => {
     setDraft(null);
     setAccepted(false);
   }, [targetPlan?.id]);
 
-  async function run(label, work) {
+  async function run(label, work, expectedStageChangeFrom) {
     if (running.current) return;
     running.current = true;
     setPending(label);
@@ -139,11 +166,14 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
     catch (error) {
       if (alive.current) setMessage(error.message);
       try {
-        const result = await api.paidUpgradeStatus(brandId);
+        const result = await readUpgradeStatus(brandId);
         if (alive.current) {
+          setStatusUnavailable(false);
           setAvailable(result.available);
           setUpgrade(result.upgrade);
           if (result.upgrade?.stage !== 'checkout') setCheckoutUrl('');
+          if (expectedStageChangeFrom && result.upgrade?.quote.id === expectedStageChangeFrom &&
+              result.upgrade.stage !== 'authorize') setMessage('');
         }
       } catch { /* Preserve the last verified view. */ }
     } finally {
@@ -156,19 +186,35 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
     setDraft(null);
     setAccepted(false);
     return run('Calculating the exact upgrade total…', async () => {
-      const result = await api.paidUpgradeQuote(brandId, targetPlan.id);
+      const result = await requestWithDeadline(signal => api.paidUpgradeQuote(brandId, targetPlan.id, { signal }), 15_000);
       if (alive.current) setDraft({ ...result, targetId: targetPlan.id });
     });
   }
 
-  function checkStatus(quoteId, operation = 'refresh') {
+  function sendAction(quoteId, operation, terms) {
+    // An HTTP timeout doesn't cancel server-side reconciliation. Recover
+    // through a fresh status read without repeating consent or creating a link.
+    return requestWithDeadline(signal => api.paidUpgradeAction(brandId, quoteId, operation, terms, { signal }), 15_000);
+  }
+
+  function reloadStatus() {
+    return run('Loading upgrade status…', async () => {
+      const result = await readUpgradeStatus(brandId);
+      if (!alive.current) return;
+      setAvailable(result.available);
+      setUpgrade(result.upgrade);
+      setStatusUnavailable(false);
+    });
+  }
+
+  function checkStatus(quoteId, operation = 'refresh', afterAuthorization = false) {
     return run(operation === 'cancel' ? 'Asking Razorpay to close the upgrade…' : 'Checking with Razorpay…', async () => {
-      const result = await api.paidUpgradeAction(brandId, quoteId, operation);
+      const result = await sendAction(quoteId, operation);
       if (!alive.current) return;
       setUpgrade(result.upgrade);
       if (result.upgrade.stage !== 'checkout' || operation === 'cancel') setCheckoutUrl('');
       setConfirmCancel(false);
-    });
+    }, afterAuthorization ? quoteId : undefined);
   }
 
   function deadlinePassed(value) {
@@ -180,7 +226,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   function startAuthorization(quote) {
     if (deadlinePassed(quote.expiresAt)) return;
     return run('Preparing secure AutoPay authorization…', async () => {
-      const result = await api.paidUpgradeAction(brandId, quote.id, 'confirm', consent(quote, quote.consentVersion));
+      const result = await sendAction(quote.id, 'confirm', consent(quote, quote.consentVersion));
       if (!alive.current) return;
       setUpgrade(result.upgrade);
       setDraft(null);
@@ -188,13 +234,23 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
       if (!result.authorization) return;
       await loadCheckout();
       if (!alive.current) return;
+      if (deadlinePassed(quote.expiresAt)) return;
+      let authorizationReturned = false;
       const checkout = new window.Razorpay({
         key: result.authorization.keyId, subscription_id: result.authorization.providerSubscriptionId,
         name: 'Teviq',
         description: 'Authorize the new monthly plan from the original renewal date',
-        handler: () => { setModalOpen(false); void checkStatus(quote.id); },
-        modal: { ondismiss: () => {
+        handler: () => {
+          if (!alive.current || authorizationReturned) return;
+          authorizationReturned = true;
           setModalOpen(false);
+          setAuthorizationCheck(quote.id);
+          void checkStatus(quote.id, 'refresh', true);
+        },
+        modal: { ondismiss: () => {
+          if (!alive.current || authorizationReturned) return;
+          setModalOpen(false);
+          setAuthorizationCheck(quote.id);
           setMessage('AutoPay window closed. Continue authorization or check its status.');
         } }
       });
@@ -207,7 +263,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   function preparePayment(quote) {
     if (deadlinePassed(stage === 'checkout' ? upgrade.paymentExpiresAt : quote.expiresAt)) return;
     return run('Preparing your exact Razorpay payment…', async () => {
-      const result = await api.paidUpgradeAction(brandId, quote.id, 'payment', consent(quote, quote.paymentConsentVersion));
+      const result = await sendAction(quote.id, 'payment', consent(quote, quote.paymentConsentVersion));
       if (!alive.current) return;
       setUpgrade(result.upgrade);
       setCheckoutUrl(result.checkoutUrl || '');
@@ -218,11 +274,15 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   const terminal = !stage || stage === 'closed' || stage === 'applied';
   const canSelect = Boolean(available && targetPlan && terminal &&
     (stage !== 'applied' || upgrade.quote.targetPlanId !== targetPlan.id));
-  if (!upgrade && !canSelect && !pending && !message) return null;
+  if (!upgrade && !canSelect && !pending && !message && !statusUnavailable) return null;
   return <section className="space-y-4 rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label="Paid plan upgrade" aria-busy={Boolean(pending)}>
     <h2 className="text-xl font-semibold">Upgrade plan <span className="text-sm font-normal text-muted">Test mode</span></h2>
     {pending ? <p role="status" className="flex items-center gap-2"><span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />{pending}</p> : null}
     {message ? <p role="status" className="rounded-xl border border-line p-3">{message}</p> : null}
+    {statusUnavailable && <div className="space-y-2">
+      <p role="status">Upgrade status is temporarily unavailable.</p>
+      <button type="button" className={button} disabled={busy} onClick={reloadStatus}>Retry loading upgrade status</button>
+    </div>}
     {upgrade && <>
       <div role="status"><h3 className="font-semibold">{statusCopy[stage][0]}</h3><p className="text-muted">{statusCopy[stage][1]}</p></div>
       {!terminal && <QuoteSummary quote={upgrade.quote} paymentExpiresAt={upgrade.paymentExpiresAt} />}

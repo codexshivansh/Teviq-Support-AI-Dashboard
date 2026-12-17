@@ -87,17 +87,19 @@ export const api = {
   walletRechargeStatus(brandId, rechargeId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges/${encodeURIComponent(rechargeId)}`, { requiresAuth: true }); },
   updateSpendingCaps(brandId, payload) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, method: 'PUT', body: JSON.stringify(payload) }); },
   planChangeQuote(brandId, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plan-change-quote?targetPlanId=${encodeURIComponent(targetPlanId)}`, { requiresAuth: true }); },
-  paidUpgradeStatus(brandId) {
-    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade`, { requiresAuth: true });
-  },
-  paidUpgradeQuote(brandId, targetPlanId) {
-    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade/quote`, {
-      requiresAuth: true, method: 'POST', body: JSON.stringify({ targetPlanId })
+  paidUpgradeStatus(brandId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade`, {
+      requiresAuth: true, signal, cache: 'no-store'
     });
   },
-  paidUpgradeAction(brandId, quoteId, operation, consent) {
+  paidUpgradeQuote(brandId, targetPlanId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade/quote`, {
+      requiresAuth: true, signal, method: 'POST', body: JSON.stringify({ targetPlanId })
+    });
+  },
+  paidUpgradeAction(brandId, quoteId, operation, consent, { signal } = {}) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade/${encodeURIComponent(quoteId)}/${operation}`, {
-      requiresAuth: true, method: 'POST', ...(consent ? { body: JSON.stringify(consent) } : {})
+      requiresAuth: true, signal, method: 'POST', ...(consent ? { body: JSON.stringify(consent) } : {})
     });
   },
   subscriptionRenewalStatus(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true }); },
