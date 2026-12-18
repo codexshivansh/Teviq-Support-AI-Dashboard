@@ -303,6 +303,10 @@ function WorkspaceSetupStatus({ brandId, onClose }) {
         <div><dt>WhatsApp</dt><dd className="text-muted">{setup.whatsappConnected ? "Connected" : "Disconnected"}</dd></div>
         <div><dt>Instagram</dt><dd className="text-muted">{setup.instagramConnected ? "Connected" : "Disconnected"}</dd></div>
       </dl>
+      {setup.inboxReview && <dl className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Inbox diagnostics">
+        <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
+        <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
+      </dl>}
       <Button variant="secondary" onClick={() => {
         setSetup(null);
         setError("");
