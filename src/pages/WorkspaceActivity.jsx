@@ -35,21 +35,31 @@ export function WorkspaceActivity() {
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
+  const [request, setRequest] = useState({ after: null });
+  const [next, setNext] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    api.workspaceTeamActivity(controller.signal).then(result => {
-      if (!controller.signal.aborted) setEvents(result.activity);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError("Team activity could not be loaded.");
+    api.workspaceTeamActivity(controller.signal, request.after).then(result => {
+      if (controller.signal.aborted) return;
+      setEvents(current => request.after ? [...current, ...result.activity] : result.activity);
+      setNext(result.next ?? null);
+    }).catch(failure => {
+      if (controller.signal.aborted) return;
+      if (request.after && failure.status === 404) setNext(null);
+      setError("Team activity could not be loaded.");
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [revision]);
+  }, [request]);
+
+  function loadActivity(after = null) {
+    setLoading(true);
+    setRequest({ after });
+  }
 
   async function markRead(id) {
     setPending(id);
@@ -70,12 +80,12 @@ export function WorkspaceActivity() {
         <h1 className="text-2xl font-bold text-ink">Team activity</h1>
         <a href="/" className="text-sm font-semibold text-ink underline">Back to dashboard</a>
       </header>
-      <WorkspaceOwnershipTransfers onUpdated={() => setRevision(value => value + 1)} />
+      <WorkspaceOwnershipTransfers onUpdated={() => loadActivity()} />
       {loading && <p className="text-sm text-muted" role="status">Loading activity…</p>}
       {error && <p className="text-sm text-rose-700 dark:text-rose-300" role="alert">{error}</p>}
       <Card>
         {!loading && !events.length && !error && <p className="text-sm text-muted">No team updates yet.</p>}
-        {error && !events.length && <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Retry</Button>}
+        {error && !next && !loading && <Button variant="secondary" onClick={() => loadActivity()}>Refresh activity</Button>}
         <ul className="divide-y divide-line">
           {events.map(event => (
             <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -89,6 +99,9 @@ export function WorkspaceActivity() {
             </li>
           ))}
         </ul>
+        {next && <Button variant="secondary" disabled={loading} onClick={() => loadActivity(next)}>
+          Load older activity
+        </Button>}
       </Card>
     </main>
   );

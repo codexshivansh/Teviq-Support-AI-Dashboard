@@ -58,25 +58,33 @@ test("changing the signed-in account clears the previous account's team activity
       return route.fulfill({ json: { transfers: [] } });
     }
     const isSecondAccount = request.headers().authorization === "Bearer account-b";
+    const older = new URL(request.url()).searchParams.get("after") === "first";
     if (isSecondAccount) {
       secondRequest.resolve();
       await releaseSecondResponse.promise;
     }
     return route.fulfill({ json: { activity: [{
-      id: isSecondAccount ? "second" : "first",
-      workspaceName: isSecondAccount ? "Account B workspace" : "Account A private workspace",
+      id: isSecondAccount ? "second" : older ? "older" : "first",
+      workspaceName: isSecondAccount ? "Account B workspace" : older ? "Account A older workspace" : "Account A private workspace",
       kind: "membership_status_changed", status: "active",
       read: false, occurredAt: "2026-12-18T00:00:00Z"
-    }] } });
+    }], next: isSecondAccount || older ? null : "first" } });
   });
   await page.goto(new URL("/tests/fixtures/team-activity-account-switch.html", server.resolvedUrls.local[0]).href);
   const previous = page.getByText("Account A private workspace", { exact: true });
   await previous.waitFor();
+  const loadOlder = page.getByRole("button", { name: "Load older activity" });
+  await loadOlder.click();
+  const older = page.getByText("Account A older workspace", { exact: true });
+  await older.waitFor();
+  await loadOlder.waitFor({ state: "hidden" });
+  assert.equal(await previous.count(), 1);
   try {
     await page.evaluate(() => window.switchFixtureAccount("account-b"));
     await page.getByText("Loading activity…", { exact: true }).waitFor({ timeout: 5000 });
     await secondRequest.promise;
     assert.equal(await previous.count(), 0);
+    assert.equal(await older.count(), 0);
     assert.equal(await page.getByRole("button", { name: "Mark as read" }).count(), 0);
   } finally {
     releaseSecondResponse.resolve();

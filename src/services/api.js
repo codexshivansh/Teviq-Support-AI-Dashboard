@@ -164,8 +164,9 @@ export const api = {
     const query = after ? `?after=${encodeURIComponent(after)}` : "";
     return workspaceTeamRequest(brandId, `activity-analytics${query}`, { signal });
   },
-  workspaceTeamActivity(signal) {
-    return request("/api/workspace-team/activity", { requiresAuth: true, signal });
+  workspaceTeamActivity(signal, after) {
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    return request(`/api/workspace-team/activity${query}`, { requiresAuth: true, signal });
   },
   markWorkspaceActivityRead(eventId) {
     return request(`/api/workspace-team/activity/${encodeURIComponent(eventId)}/read`, {
