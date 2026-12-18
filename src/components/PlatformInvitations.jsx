@@ -4,6 +4,12 @@ import { api } from "../services/api";
 import { Button } from "./Button";
 import { Card } from "./Card";
 
+const emailStatuses = {
+  queued: "Email queued",
+  accepted: "Email accepted by provider",
+  needs_review: "Email delivery needs review"
+};
+
 export function PlatformInvitations({ staffRoles, errorText }) {
   const [page, setPage] = useState({ invitations: [], next: null });
   const [request, setRequest] = useState({ after: null });
@@ -33,7 +39,8 @@ export function PlatformInvitations({ staffRoles, errorText }) {
       if (controller.signal.aborted) return;
       setPage(current => ({
         invitations: request.after ? [...current.invitations, ...result.invitations] : result.invitations,
-        next: result.next
+        next: result.next,
+        emailTestRecipient: result.emailTestRecipient
       }));
     }).catch(failure => {
       if (!controller.signal.aborted) handleError(failure);
@@ -77,11 +84,12 @@ export function PlatformInvitations({ staffRoles, errorText }) {
       </div>
       <form onSubmit={event => {
         event.preventDefault();
+        const delivery = event.nativeEvent.submitter?.value === "email" ? "email" : "manual";
         void mutate(async () => {
-          const result = await api.createPlatformInvitation(email.trim(), role);
+          const result = await api.createPlatformInvitation(email.trim(), role, delivery);
           setEmail("");
           return result;
-        }, "Invitation code created.");
+        }, delivery === "email" ? "Test invitation email queued." : "Invitation code created.");
       }} className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm text-ink">Staff email
           <input type="email" required maxLength={254} value={email} disabled={controlsDisabled}
@@ -93,7 +101,14 @@ export function PlatformInvitations({ staffRoles, errorText }) {
             {Object.entries(staffRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <Button type="submit" disabled={controlsDisabled}>Create invitation</Button>
+        <div className="flex flex-wrap gap-2 sm:col-span-2">
+          <Button type="submit" disabled={controlsDisabled}>Create invitation</Button>
+          {page.emailTestRecipient && <Button type="submit" value="email" variant="secondary"
+            disabled={controlsDisabled || email.trim().toLowerCase() !== page.emailTestRecipient}>Queue test email</Button>}
+        </div>
+        {page.emailTestRecipient && <p className="break-all text-xs text-muted sm:col-span-2">
+          Test email recipient {page.emailTestRecipient}
+        </p>}
       </form>
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
       {code && <div className="space-y-2 rounded-xl border border-line p-3">
@@ -123,6 +138,7 @@ export function PlatformInvitations({ staffRoles, errorText }) {
           <div className="min-w-0">
             <p className="break-all text-sm font-semibold text-ink">{invitation.email}</p>
             <p className="text-sm text-muted">{staffRoles[invitation.role]} · <span className="capitalize">{invitation.status}</span></p>
+            {emailStatuses[invitation.emailState] && <p className="text-xs text-muted">{emailStatuses[invitation.emailState]}</p>}
             {invitation.status === "pending" && <p className="text-xs text-muted">
               Expires {new Date(invitation.expiresAt).toLocaleString()}
             </p>}
@@ -131,6 +147,10 @@ export function PlatformInvitations({ staffRoles, errorText }) {
             <Button variant="secondary" disabled={controlsDisabled} onClick={() => void mutate(
               () => api.resendPlatformInvitation(invitation.invitationId), "New invitation code created."
             )}>Replace code</Button>
+            {invitation.email === page.emailTestRecipient && <Button variant="secondary" disabled={controlsDisabled}
+              onClick={() => void mutate(
+                () => api.resendPlatformInvitation(invitation.invitationId, "email"), "Test invitation email queued."
+              )}>Resend test email</Button>}
             {confirmId === invitation.invitationId ? <>
               <Button variant="danger" disabled={controlsDisabled} onClick={() => void mutate(
                 () => api.revokePlatformInvitation(invitation.invitationId), "Invitation revoked."

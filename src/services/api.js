@@ -123,14 +123,14 @@ export const api = {
   platformTeamInvitations(after, signal) {
     return platformTeamPage("invitations", after, signal);
   },
-  createPlatformInvitation(email, role) {
+  createPlatformInvitation(email, role, delivery = "manual") {
     return request("/api/platform-team/invitations", {
-      method: "POST", requiresAuth: true, body: JSON.stringify({ email, role })
+      method: "POST", requiresAuth: true, body: JSON.stringify({ email, role, delivery })
     });
   },
-  resendPlatformInvitation(invitationId) {
+  resendPlatformInvitation(invitationId, delivery = "manual") {
     return request(`/api/platform-team/invitations/${encodeURIComponent(invitationId)}/resend`, {
-      method: "POST", requiresAuth: true
+      method: "POST", requiresAuth: true, body: JSON.stringify({ delivery })
     });
   },
   revokePlatformInvitation(invitationId) {
