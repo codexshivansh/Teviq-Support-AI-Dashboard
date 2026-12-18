@@ -20,6 +20,7 @@ function summary(event) {
     case "ownership_transfer_cancelled": return "The workspace ownership request was cancelled or declined.";
     case "ownership_transfer_expired": return "The workspace ownership request expired.";
     case "role_changed": return `Your role changed to ${roleLabel[event.role] || "a team member"}.`;
+    case "seat_downgrade_scheduled": return "A downgrade with fewer team seats was scheduled. Review pending retention choices in Settings.";
     case "seat_limit_changed": return "Your membership was suspended after the workspace plan changed.";
     case "permission_changed": {
       const setting = event.allowed === true ? "allowed" : event.allowed === false ? "denied" : "reset to the role default";
