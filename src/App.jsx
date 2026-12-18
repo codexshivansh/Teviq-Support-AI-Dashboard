@@ -178,6 +178,7 @@ export default function App() {
       ? (storedBrandIsValid ? brandId : auth.isDemoSession ? DEMO_BRAND_ID : DEFAULT_BRAND_ID)
       : assignedBrandId;
   const workspaceRole = teamMode ? brands.find(brand => brand.id === activeBrandId)?.role : undefined;
+  const canManageBilling = !teamMode || workspaceRole === "owner";
   const handleBrandChange = canSelectWorkspace ? setBrandId : undefined;
 
   setAuthTokenGetter(auth.getAuthToken, {
@@ -277,7 +278,7 @@ export default function App() {
   }
 
   return (
-    <Layout activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
+    <Layout canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
           key={teamMode ? `${activeBrandId}:${activePage}` : activePage}
@@ -288,7 +289,12 @@ export default function App() {
           className={activePage === "conversations" ? "xl:h-full xl:min-h-0" : ""}
         >
           <Suspense fallback={<WorkspaceLoading />}>
-            <Page workspaceRole={workspaceRole} brandId={activeBrandId} onBrandChange={handleBrandChange} onNavigate={navigate} isTeviqAdmin={isTeviqAdmin} />
+            {activePage === "billing" && !canManageBilling ? (
+              <section className="rounded-2xl border border-line p-6">
+                <h1 className="text-xl font-semibold">Plans &amp; payment</h1>
+                <p className="mt-2 text-sm text-muted">The workspace owner manages billing.</p>
+              </section>
+            ) : <Page workspaceRole={workspaceRole} brandId={activeBrandId} onBrandChange={handleBrandChange} onNavigate={navigate} isTeviqAdmin={isTeviqAdmin} />}
           </Suspense>
         </motion.div>
       </AnimatePresence>
