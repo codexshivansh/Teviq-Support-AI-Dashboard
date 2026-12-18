@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { Button } from './Button';
 
@@ -7,19 +7,42 @@ export function ConversationHandoffControl({ brandId, channel, customerId, refre
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const pendingRead = useRef(null);
+  const writing = useRef(false);
+
   useEffect(() => {
-    let active = true;
-    api.getConversationHandoff(brandId, channel, customerId)
-      .then(value => { if (active) { setHandoff(value); setError(''); } })
-      .catch(err => { if (active) setError(err.message); });
-    return () => { active = false; };
+    if (writing.current) return;
+    const controller = new AbortController();
+    pendingRead.current = controller;
+    api.getConversationHandoff(brandId, channel, customerId, controller.signal)
+      .then(value => {
+        if (controller.signal.aborted) return;
+        setHandoff(value);
+        setError('');
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setError(err.message);
+      });
+    return () => controller.abort();
   }, [brandId, channel, customerId, refreshKey, retry]);
+
   async function toggle() {
-    setBusy(true); setError('');
-    try { setHandoff(await api.setConversationHandoff(brandId, channel, customerId, !handoff.paused)); }
-    catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+    if (!handoff || writing.current) return;
+    writing.current = true;
+    pendingRead.current?.abort();
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await api.setConversationHandoff(brandId, channel, customerId, !handoff.paused);
+      setHandoff(updated);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
   }
+
   return <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
     <Button disabled={!handoff || busy} onClick={toggle}>{busy ? 'Saving…' : handoff?.paused ? 'Resume AI' : 'Take over · Pause AI'}</Button>
     <span className="text-muted">{handoff?.paused ? 'AI paused for this conversation.' : 'Taking over pauses new AI replies.'} A reply already being sent may still arrive.</span>

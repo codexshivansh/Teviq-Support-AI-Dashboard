@@ -444,8 +444,8 @@ export const api = {
   getChannelReviewQueue(brandId, before) {
     return request(`/api/channel-inbox/${encodeURIComponent(brandId)}${before ? `?before=${encodeURIComponent(before)}` : ''}`, { requiresAuth: true });
   },
-  getConversationHandoff(brandId, channel, customerId) {
-    return request(`/api/conversations/${encodeURIComponent(brandId)}/${encodeURIComponent(channel)}/${encodeURIComponent(customerId)}/handoff`, { requiresAuth: true });
+  getConversationHandoff(brandId, channel, customerId, signal) {
+    return request(`/api/conversations/${encodeURIComponent(brandId)}/${encodeURIComponent(channel)}/${encodeURIComponent(customerId)}/handoff`, { requiresAuth: true, signal });
   },
   setConversationHandoff(brandId, channel, customerId, paused) {
     return request(`/api/conversations/${encodeURIComponent(brandId)}/${encodeURIComponent(channel)}/${encodeURIComponent(customerId)}/handoff`, {
