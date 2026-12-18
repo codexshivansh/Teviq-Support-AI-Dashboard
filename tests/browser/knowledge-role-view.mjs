@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+test("Knowledge readers can view documents, policies and FAQs without write controls", { timeout: 15000 }, async t => {
+  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  let writes = 0;
+  await page.route("**/api/knowledge/fixture/**", route => {
+    const request = route.request();
+    if (request.method() !== "GET") {
+      writes++;
+      return route.fulfill({ status: 403, json: {} });
+    }
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/documents")) return route.fulfill({ json: { documents: [{
+      documentId: "document", title: "Fixture document", filename: "fixture.txt", extension: "txt"
+    }] } });
+    if (path.endsWith("/documents/document")) return route.fulfill({ json: { content: "Full fixture document content." } });
+    if (path.endsWith("/policies")) return route.fulfill({ json: { policies: [{
+      id: "policy", title: "Fixture policy", content: "Full fixture policy content."
+    }] } });
+    return route.fulfill({ json: { faqs: [{
+      id: "faq", question: "Fixture question?", answer: "Full fixture answer."
+    }] } });
+  });
+  const fixture = new URL("/tests/fixtures/knowledge-role-view.html", server.resolvedUrls.local[0]);
+  for (const role of ["viewer", "manager"]) {
+    fixture.searchParams.set("role", role);
+    await page.goto(fixture.href);
+    await page.getByRole("button", { name: "View document" }).click();
+    const content = page.locator("textarea");
+    await content.waitFor();
+    assert.equal(await content.inputValue(), "Full fixture document content.");
+    assert.equal(await content.getAttribute("readonly"), "");
+    assert.equal(await page.getByRole("button", { name: /Add text|Upload document|Save and update AI|Delete/ }).count(), 0);
+    await page.getByRole("button", { name: "Policies", exact: true }).click();
+    const policy = page.getByText("Full fixture policy content.", { exact: true });
+    await policy.waitFor();
+    assert.doesNotMatch(await policy.getAttribute("class"), /line-clamp/);
+    assert.equal(await page.getByRole("button", { name: /Add Policy|Edit|Delete/ }).count(), 0);
+    await page.getByRole("button", { name: "FAQs", exact: true }).click();
+    await page.getByText("Full fixture answer.", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Add FAQ|Edit|Delete/ }).count(), 0);
+  }
+
+  fixture.searchParams.set("role", "admin");
+  await page.goto(fixture.href);
+  await page.getByRole("button", { name: "View / Edit" }).click();
+  assert.equal(await page.locator("textarea").isEditable(), true);
+  await page.getByRole("button", { name: "Save and update AI" }).waitFor();
+  assert.equal(writes, 0);
+});

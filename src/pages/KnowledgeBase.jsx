@@ -147,6 +147,7 @@ function TabNavigation({ activeTab, onChange }) {
 }
 
 function DocumentsTab({
+  canWrite,
   documents,
   stats,
   loading,
@@ -162,10 +163,10 @@ function DocumentsTab({
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
         <Card><p className="text-sm text-muted">Documents</p><p className="mt-2 text-2xl font-semibold">{stats?.documentCount || 0}</p></Card>
         <Card><p className="text-sm text-muted">Chunks</p><p className="mt-2 text-2xl font-semibold">{stats?.chunkCount || 0}</p></Card>
-        <Card><p className="text-sm text-muted">Editing</p><p className="mt-2 text-2xl font-semibold">Text + files</p></Card>
+        {canWrite && <Card><p className="text-sm text-muted">Editing</p><p className="mt-2 text-2xl font-semibold">Text + files</p></Card>}
       </div>
 
-      <Card className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {canWrite && <Card className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm font-semibold text-ink">Add knowledge documents</p>
           <p className="mt-1 text-sm leading-6 text-muted">
@@ -176,7 +177,7 @@ function DocumentsTab({
           <Button onClick={onNew}><Plus className="h-4 w-4" /> Add text <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Recommended</span></Button>
           <Button variant="secondary" onClick={onUploadClick} disabled={uploading}><UploadCloud className="h-4 w-4" />{uploading ? "Uploading" : "Upload document"}</Button>
         </div>
-      </Card>
+      </Card>}
 
       {loading ? <LoadingState label="Loading documents" /> : null}
       {!loading && !documents.length ? (
@@ -214,15 +215,15 @@ function DocumentsTab({
                     <td className="px-5 py-4 font-medium">{doc.chunkCount}</td>
                     <td className="px-5 py-4 text-muted">{formatDate(doc.uploadedAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      <Button variant="secondary" onClick={() => onEdit(doc)}><Pencil className="h-4 w-4" /> View / Edit</Button>{" "}
-                      <Button
+                      <Button variant="secondary" onClick={() => onEdit(doc)}>{canWrite ? <><Pencil className="h-4 w-4" /> View / Edit</> : "View document"}</Button>{" "}
+                      {canWrite && <Button
                         variant="danger"
                         onClick={() => onDelete(doc.documentId)}
                         disabled={deletingId === doc.documentId}
                       >
                         <Trash2 className="h-4 w-4" />
                         {deletingId === doc.documentId ? "Deleting" : "Delete"}
-                      </Button>
+                      </Button>}
                     </td>
                   </tr>
                 ))}
@@ -273,6 +274,7 @@ function PolicyForm({ form, editingPolicy, saving, onChange, onCancel, onSubmit 
 }
 
 function PoliciesTab({
+  canWrite,
   policies,
   loading,
   saving,
@@ -293,13 +295,13 @@ function PoliciesTab({
     <>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SearchBox value={search} onChange={onSearchChange} placeholder="Search policies" />
-        <Button onClick={onNew}>
+        {canWrite && <Button onClick={onNew}>
           <Plus className="h-4 w-4" />
           Add Policy
-        </Button>
+        </Button>}
       </div>
 
-      {showForm && !editingPolicy ? (
+      {canWrite && showForm && !editingPolicy ? (
         <PolicyForm
           form={form}
           editingPolicy={editingPolicy}
@@ -318,7 +320,7 @@ function PoliciesTab({
       {!loading && policies.length ? (
         <div className="grid gap-4">
           {policies.map((policy) => (
-            editingPolicy?.id === policy.id && showForm ? (
+            canWrite && editingPolicy?.id === policy.id && showForm ? (
               <PolicyForm
                 key={policy.id}
                 form={form}
@@ -339,10 +341,10 @@ function PoliciesTab({
                       <span className="text-xs text-muted">Updated {formatDate(policy.updatedAt)}</span>
                     </div>
                     <h3 className="mt-3 text-base font-semibold text-ink">{policy.title}</h3>
-                    <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted">{policy.content}</p>
+                    <p className={`mt-2 whitespace-pre-wrap text-sm leading-6 text-muted ${canWrite ? "line-clamp-3" : ""}`}>{policy.content}</p>
                     <TagList tags={policy.tags} />
                   </div>
-                  <div className="flex shrink-0 gap-2">
+                  {canWrite && <div className="flex shrink-0 gap-2">
                     <Button variant="secondary" onClick={() => onEdit(policy)}>
                       <Pencil className="h-4 w-4" />
                       Edit
@@ -351,7 +353,7 @@ function PoliciesTab({
                       <Trash2 className="h-4 w-4" />
                       {deletingId === policy.id ? "Deleting" : "Delete"}
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </Card>
             )
@@ -390,6 +392,7 @@ function FaqForm({ form, editingFaq, saving, onChange, onCancel, onSubmit }) {
 }
 
 function FaqsTab({
+  canWrite,
   faqs,
   loading,
   saving,
@@ -410,13 +413,13 @@ function FaqsTab({
     <>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SearchBox value={search} onChange={onSearchChange} placeholder="Search FAQs" />
-        <Button onClick={onNew}>
+        {canWrite && <Button onClick={onNew}>
           <Plus className="h-4 w-4" />
           Add FAQ
-        </Button>
+        </Button>}
       </div>
 
-      {showForm ? (
+      {canWrite && showForm ? (
         <FaqForm
           form={form}
           editingFaq={editingFaq}
@@ -440,10 +443,10 @@ function FaqsTab({
                 <div className="min-w-0">
                   <span className="text-xs text-muted">Updated {formatDate(faq.updatedAt)}</span>
                   <h3 className="mt-2 text-base font-semibold text-ink">{faq.question}</h3>
-                  <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted">{faq.answer}</p>
+                  <p className={`mt-2 whitespace-pre-wrap text-sm leading-6 text-muted ${canWrite ? "line-clamp-3" : ""}`}>{faq.answer}</p>
                   <TagList tags={faq.tags} />
                 </div>
-                <div className="flex shrink-0 gap-2">
+                {canWrite && <div className="flex shrink-0 gap-2">
                   <Button variant="secondary" onClick={() => onEdit(faq)}>
                     <Pencil className="h-4 w-4" />
                     Edit
@@ -452,7 +455,7 @@ function FaqsTab({
                     <Trash2 className="h-4 w-4" />
                     {deletingId === faq.id ? "Deleting" : "Delete"}
                   </Button>
-                </div>
+                </div>}
               </div>
             </Card>
           ))}
@@ -478,7 +481,8 @@ function ProductsTab() {
   );
 }
 
-export function KnowledgeBase({ brandId, onBrandChange }) {
+export function KnowledgeBase({ brandId, onBrandChange, workspaceRole }) {
+  const canWrite = !workspaceRole || workspaceRole === "owner" || workspaceRole === "admin";
   const [activeTab, setActiveTab] = useState("documents");
   const [documents, setDocuments] = useState([]);
   const [stats, setStats] = useState(null);
@@ -754,18 +758,18 @@ export function KnowledgeBase({ brandId, onBrandChange }) {
       <PageHeader
         eyebrow="Knowledge Brain"
         title="Knowledge Base"
-        description="Manage documents, structured policies and FAQs. All knowledge stays scoped to the selected brand."
+        description={canWrite ? "Manage documents, structured policies and FAQs." : "Read workspace documents, policies and FAQs."}
         brandId={brandId}
         onBrandChange={onBrandChange}
       />
 
-      <input
+      {canWrite && <input
         ref={fileRef}
         type="file"
         accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
         className="hidden"
         onChange={handleUpload}
-      />
+      />}
 
       <TabNavigation activeTab={activeTab} onChange={setActiveTab} />
 
@@ -774,13 +778,14 @@ export function KnowledgeBase({ brandId, onBrandChange }) {
       {activeTab === "documents" ? (
         <>
         {showDocumentForm ? <Card className="mb-4">
-          <form onSubmit={saveDocument} className="space-y-4">
-            <div><FieldLabel>Document title</FieldLabel><TextInput value={documentForm.title} onChange={(event) => setDocumentForm((value) => ({ ...value, title: event.target.value }))} maxLength={160} required /></div>
-            <div><FieldLabel>Knowledge text</FieldLabel><TextArea rows={16} value={documentForm.content} onChange={(event) => setDocumentForm((value) => ({ ...value, content: event.target.value }))} minLength={20} maxLength={100000} required /><p className="mt-1 text-xs text-muted">{documentForm.content.length.toLocaleString()} / 100,000 characters</p></div>
-            <div className="flex gap-2"><Button type="submit" disabled={savingDocument}>{savingDocument ? "Saving" : "Save and update AI"}</Button><Button type="button" variant="secondary" onClick={() => setShowDocumentForm(false)}>Cancel</Button></div>
+          <form onSubmit={canWrite ? saveDocument : event => event.preventDefault()} className="space-y-4">
+            <div><FieldLabel>Document title</FieldLabel><TextInput readOnly={!canWrite} value={documentForm.title} onChange={(event) => setDocumentForm((value) => ({ ...value, title: event.target.value }))} maxLength={160} required /></div>
+            <div><FieldLabel>Knowledge text</FieldLabel><TextArea readOnly={!canWrite} rows={16} value={documentForm.content} onChange={(event) => setDocumentForm((value) => ({ ...value, content: event.target.value }))} minLength={20} maxLength={100000} required /><p className="mt-1 text-xs text-muted">{documentForm.content.length.toLocaleString()} / 100,000 characters</p></div>
+            <div className="flex gap-2">{canWrite && <Button type="submit" disabled={savingDocument}>{savingDocument ? "Saving" : "Save and update AI"}</Button>}<Button type="button" variant="secondary" onClick={() => setShowDocumentForm(false)}>{canWrite ? "Cancel" : "Close"}</Button></div>
           </form>
         </Card> : null}
         <DocumentsTab
+          canWrite={canWrite}
           documents={documents}
           stats={stats}
           loading={loadingDocuments}
@@ -796,6 +801,7 @@ export function KnowledgeBase({ brandId, onBrandChange }) {
 
       {activeTab === "policies" ? (
         <PoliciesTab
+          canWrite={canWrite}
           policies={policies}
           loading={loadingPolicies}
           saving={savingPolicy}
@@ -816,6 +822,7 @@ export function KnowledgeBase({ brandId, onBrandChange }) {
 
       {activeTab === "faqs" ? (
         <FaqsTab
+          canWrite={canWrite}
           faqs={faqs}
           loading={loadingFaqs}
           saving={savingFaq}
