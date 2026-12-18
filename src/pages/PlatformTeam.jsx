@@ -239,6 +239,14 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
   );
 }
 
+const subscriptionSupportLabels = {
+  review_required: "Billing review required",
+  awaiting_verified_paid_period: "Awaiting a verified paid period",
+  current_verified_paid_period: "Current verified paid period",
+  ended_verified_paid_period: "Verified paid period ended",
+  no_subscription: "No subscription on record"
+};
+
 function WorkspaceSetupStatus({ brandId, onClose }) {
   const [setup, setSetup] = useState(null);
   const [error, setError] = useState("");
@@ -306,6 +314,10 @@ function WorkspaceSetupStatus({ brandId, onClose }) {
       {setup.onboarding && <dl className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Onboarding confirmations">
         <div><dt>Playground test</dt><dd className="text-muted">{setup.onboarding.playgroundConfirmed ? "Confirmed" : "Awaiting confirmation"}</dd></div>
         <div><dt>Live test message</dt><dd className="text-muted">{setup.onboarding.liveMessageConfirmed ? "Confirmed" : "Awaiting confirmation"}</dd></div>
+      </dl>}
+      {subscriptionSupportLabels[setup.subscriptionSupport] && <dl className="text-sm">
+        <dt>Subscription status</dt>
+        <dd className="text-muted">{subscriptionSupportLabels[setup.subscriptionSupport]}</dd>
       </dl>}
       {setup.inboxReview && <dl className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Inbox diagnostics">
         <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
