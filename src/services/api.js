@@ -103,6 +103,9 @@ export const api = {
       method: accept ? "POST" : "DELETE", requiresAuth: true
     });
   },
+  platformWorkspaceGrants(after, signal) {
+    return platformTeamPage("workspace-scopes", after, signal);
+  },
   grantPlatformWorkspaceScope(payload) {
     return request("/api/platform-team/workspace-scopes", {
       method: "POST", body: JSON.stringify(payload), requiresAuth: true

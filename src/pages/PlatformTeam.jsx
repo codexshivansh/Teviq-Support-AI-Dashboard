@@ -25,6 +25,32 @@ function errorText(error) {
 
 function WorkspaceScopeControls({ members, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
+  const [page, setPage] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.platformWorkspaceGrants(null, controller.signal).then(result => {
+      if (!controller.signal.aborted) setPage(result);
+    }).catch(failure => {
+      if (!controller.signal.aborted) setLoadError(errorText(failure));
+    });
+    return () => controller.abort();
+  }, [revision]);
+
+  function reload() {
+    setPage(null);
+    setLoadError("");
+    setRevision(value => value + 1);
+  }
+
+  function more() {
+    void onAction(async () => {
+      const next = await api.platformWorkspaceGrants(page.next);
+      setPage({ grants: [...page.grants, ...next.grants], next: next.next });
+    });
+  }
 
   function grant(event) {
     event.preventDefault();
@@ -39,6 +65,7 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
         expiresAt
       });
       setScopeId(result.scopeId);
+      reload();
     }, "Workspace access granted.");
   }
 
@@ -47,6 +74,7 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
     void onAction(async () => {
       await api.revokePlatformWorkspaceScope(scopeId.trim());
       setScopeId("");
+      reload();
     }, "Workspace access revoked.");
   }
 
@@ -74,6 +102,18 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
           <Button type="submit" disabled={busy}>Grant workspace access</Button>
         </fieldset>
       </form>
+      {loadError && <div role="alert" className="text-sm">
+        {loadError} <Button variant="secondary" onClick={reload}>Retry</Button>
+      </div>}
+      {!page && !loadError && <p role="status">Loading current grants…</p>}
+      {page && <ul className="divide-y divide-line">
+        {page.grants.map(grant => <li key={grant.scopeId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="break-all text-sm">{grant.brandId} · {grant.memberId} · Expires {new Date(grant.expiresAt).toLocaleString()}</span>
+          <Button disabled={busy} variant="secondary" onClick={() => setScopeId(grant.scopeId)}>Select for revocation</Button>
+        </li>)}
+      </ul>}
+      {page?.grants.length === 0 && <p>No current workspace grants.</p>}
+      {page?.next && <Button disabled={busy} variant="secondary" onClick={more}>Load more grants</Button>}
       <form onSubmit={revoke} className="flex flex-wrap items-end gap-2 border-t border-line pt-4">
         <label className="grid flex-1 gap-1">Grant ID
           <input required disabled={busy} value={scopeId} maxLength={36} onChange={event => setScopeId(event.target.value)}
