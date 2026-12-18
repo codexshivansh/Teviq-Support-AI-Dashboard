@@ -14,6 +14,7 @@ const messages = {
   team_custom_permissions_unavailable: "Custom permissions require a verified Standard or Growth paid cycle.",
   team_paid_cycle_required: "A verified paid cycle is required to add or reactivate a member.",
   team_invitation_exists: "This email already has a pending invitation.",
+  team_invitation_rate_limited: "This workspace has reached its hourly invitation limit. Try again later.",
   team_seat_limit_reached: "All seats are in use or reserved by pending invitations."
 };
 
