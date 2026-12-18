@@ -123,7 +123,11 @@ function formatPercent(rate) {
   return `${Math.round((rate || 0) * 100)}%`;
 }
 
-export function Home({ brandId, onBrandChange, onNavigate }) {
+export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
+  const teamMode = Boolean(workspaceRole);
+  const [serverSetup, setServerSetup] = useState(null);
+  const [setupError, setSetupError] = useState("");
+  const [setupBusy, setSetupBusy] = useState(false);
   const [knowledge, setKnowledge] = useState(null);
   const [instagramStatus, setInstagramStatus] = useState(null);
   const [whatsappStatus, setWhatsAppStatus] = useState(null);
@@ -209,9 +213,40 @@ export function Home({ brandId, onBrandChange, onNavigate }) {
     setLocalSetup(getLocalSetupFlags(brandId));
   }, [brandId]);
 
+  useEffect(() => {
+    if (!teamMode) return;
+    const controller = new AbortController();
+    api.workspaceSetupProgress(brandId, controller.signal).then(({ flags }) => {
+      if (!controller.signal.aborted) setServerSetup(flags);
+    }).catch(() => {
+      if (!controller.signal.aborted) setSetupError("Workspace setup progress could not be loaded.");
+    });
+    return () => controller.abort();
+  }, [brandId, teamMode]);
+
+  async function confirmSetup(flag) {
+    setSetupBusy(true);
+    setSetupError("");
+    try {
+      const { flags } = await api.confirmWorkspaceSetup(brandId, flag);
+      setServerSetup(flags);
+    } catch (failure) {
+      setSetupError(failure.data?.error === "ai_reply_not_verified"
+        ? "Run a successful Playground test before confirming."
+        : "Setup could not be confirmed. Check your workspace access and prerequisites.");
+    } finally {
+      setSetupBusy(false);
+    }
+  }
+
   const brand = getBrand(brandId);
   const setupSteps = useMemo(() => {
-    const completion = getSetupCompletion({ knowledge, localSetup });
+    const completion = getSetupCompletion({
+      knowledge,
+      localSetup: teamMode
+        ? { ...serverSetup, channels: Boolean(instagramStatus?.connected || whatsappStatus?.connected) }
+        : localSetup
+    });
 
     return [
       { id: "knowledge", completed: completion.knowledge, ...setupCopy.knowledge },
@@ -220,12 +255,16 @@ export function Home({ brandId, onBrandChange, onNavigate }) {
       { id: "install", completed: completion.install, ...setupCopy.install },
       { id: "live", completed: completion.live, ...setupCopy.live }
     ];
-  }, [knowledge, localSetup]);
+  }, [knowledge, localSetup, teamMode, serverSetup, instagramStatus, whatsappStatus]);
 
   const completedSteps = setupSteps.filter((step) => step.completed).length;
   const progress = Math.round((completedSteps / setupSteps.length) * 100);
 
   function openSetupStep(step) {
+    if (teamMode) {
+      onNavigate?.(step.page);
+      return;
+    }
     const nextSetup = { ...localSetup };
     if (step.id === "channels") nextSetup.channels = true;
     if (step.id === "playground") nextSetup.playground = true;
@@ -349,6 +388,15 @@ export function Home({ brandId, onBrandChange, onNavigate }) {
             />
           </div>
 
+          {teamMode && setupError && <p className="mt-3 text-sm text-rose-700 dark:text-rose-300" role="alert">{setupError}</p>}
+          {teamMode && serverSetup && ["owner", "admin"].includes(workspaceRole) && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!serverSetup.playground && <button disabled={setupBusy} className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => void confirmSetup("playground")}>Confirm Playground test</button>}
+              {workspaceRole === "owner" && !serverSetup.install && <button disabled={setupBusy} className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => void confirmSetup("install")}>Confirm widget installation</button>}
+              {workspaceRole === "owner" && serverSetup.install && !serverSetup.live && setupSteps.slice(0, 4).every(step => step.completed) &&
+                <button disabled={setupBusy} className="rounded-lg border border-line px-3 py-2 text-sm" onClick={() => void confirmSetup("live")}>Confirm storefront widget is live</button>}
+            </div>
+          )}
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {setupSteps.map((step, index) => (
               <SetupStepCard

@@ -132,6 +132,14 @@ export const api = {
       method: "PUT", requiresAuth: true
     });
   },
+  workspaceSetupProgress(brandId, signal) {
+    return request(`/api/setup-progress/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal });
+  },
+  confirmWorkspaceSetup(brandId, flag) {
+    return request(`/api/setup-progress/${encodeURIComponent(brandId)}/${encodeURIComponent(flag)}`, {
+      method: "PUT", requiresAuth: true
+    });
+  },
   listWorkspaceTeam(signal) {
     return request("/api/workspace-team", { requiresAuth: true, signal });
   },
