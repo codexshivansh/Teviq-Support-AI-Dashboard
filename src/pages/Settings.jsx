@@ -35,7 +35,8 @@ function toSettingsState(brand, saved) {
   };
 }
 
-export function Settings({ brandId, onBrandChange }) {
+export function Settings({ brandId, onBrandChange, workspaceRole }) {
+  const canManageChannels = !workspaceRole || workspaceRole === "owner";
   const { isDemoSession } = useTeviqAuth();
   const { brands, loading: brandsLoading, error: brandsError } = useBrands();
   const [settings, setSettings] = useState(null);
@@ -107,7 +108,7 @@ export function Settings({ brandId, onBrandChange }) {
 
   useEffect(() => {
     const signup = whatsappStatus?.signup;
-    if (!signup?.configured || !signup?.appId) {
+    if (!canManageChannels || !signup?.configured || !signup?.appId) {
       setWhatsAppSdkReady(false);
       return undefined;
     }
@@ -116,7 +117,7 @@ export function Settings({ brandId, onBrandChange }) {
       .then(() => { if (active) setWhatsAppSdkReady(true); })
       .catch(err => { if (active) setWhatsAppError(err.message); });
     return () => { active = false; };
-  }, [whatsappStatus?.signup?.appId, whatsappStatus?.signup?.configured, whatsappStatus?.signup?.graphVersion]);
+  }, [canManageChannels, whatsappStatus?.signup?.appId, whatsappStatus?.signup?.configured, whatsappStatus?.signup?.graphVersion]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -132,6 +133,7 @@ export function Settings({ brandId, onBrandChange }) {
   }, []);
 
   async function connectInstagram() {
+    if (!canManageChannels) return;
     setInstagramBusy(true);
     setInstagramError("");
     try {
@@ -144,7 +146,7 @@ export function Settings({ brandId, onBrandChange }) {
   }
 
   async function disconnectInstagram() {
-    if (!instagramDisconnectConfirm) return;
+    if (!canManageChannels || !instagramDisconnectConfirm) return;
     setInstagramBusy(true);
     setInstagramError("");
     try {
@@ -160,6 +162,7 @@ export function Settings({ brandId, onBrandChange }) {
   }
 
   async function connectWhatsApp() {
+    if (!canManageChannels) return;
     setWhatsAppBusy(true);
     setWhatsAppError("");
     try {
@@ -175,6 +178,7 @@ export function Settings({ brandId, onBrandChange }) {
   }
 
   async function disconnectWhatsApp() {
+    if (!canManageChannels) return;
     setWhatsAppBusy(true);
     setWhatsAppError("");
     try {
@@ -393,7 +397,7 @@ export function Settings({ brandId, onBrandChange }) {
                   <p className="mt-1 text-xs leading-5 text-muted">Connect a WhatsApp Business number to route messages through Teviq Brain.</p>
                 </div>
               </div>
-              {whatsappStatus?.connected ? (
+              {!canManageChannels ? <p className="text-xs text-muted">The workspace owner manages this connection.</p> : whatsappStatus?.connected ? (
                 <Button variant="secondary" onClick={disconnectWhatsApp} disabled={whatsappBusy || isDemoSession}>
                   {whatsappBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unplug className="h-4 w-4" />}
                   Disconnect
@@ -440,7 +444,7 @@ export function Settings({ brandId, onBrandChange }) {
                   <p className="mt-1 text-xs leading-5 text-muted">Connect a professional account to route DMs through Teviq Brain.</p>
                 </div>
               </div>
-              {instagramStatus?.connected ? (
+              {!canManageChannels ? <p className="text-xs text-muted">The workspace owner manages this connection.</p> : instagramStatus?.connected ? (
                 <Button variant="secondary" onClick={() => setInstagramDisconnectConfirm(true)} disabled={instagramBusy || isDemoSession}>
                   {instagramBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unplug className="h-4 w-4" />}
                   Disconnect
@@ -453,7 +457,7 @@ export function Settings({ brandId, onBrandChange }) {
               )}
             </div>
 
-            {instagramDisconnectConfirm && instagramStatus?.connected ? (
+            {canManageChannels && instagramDisconnectConfirm && instagramStatus?.connected ? (
               <div role="alertdialog" aria-label="Confirm Instagram disconnect" className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4 text-sm text-ink">
                 <p className="font-semibold">Are you sure you want to disconnect this Instagram account?</p>
                 <p className="mt-1 text-muted">New Instagram messages will stop syncing with Teviq.</p>
