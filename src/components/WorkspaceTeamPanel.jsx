@@ -3,6 +3,7 @@ import { workspaceInvitationPath } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { WorkspaceOwnershipTransfers } from "./WorkspaceOwnershipTransfers";
 
 const roles = { admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
 const permissions = { "knowledge.read": "Read knowledge", "analytics.read": "Read analytics" };
@@ -139,6 +140,7 @@ export function WorkspaceTeamPanel({ brandId }) {
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
 
       {roster && <>
+        <WorkspaceOwnershipTransfers brandId={brandId} members={roster.members.filter(member => member.userId !== roster.ownerUserId)} />
         <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
           event.preventDefault();
           void mutate(async () => {

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { WorkspaceOwnershipTransfers } from "../components/WorkspaceOwnershipTransfers";
 import { api } from "../services/api";
 
-const roleLabel = { admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
+const roleLabel = { owner: "Owner", admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
 const permissionLabel = { "knowledge.read": "Knowledge", "analytics.read": "Analytics" };
 
 function summary(event) {
@@ -63,6 +64,7 @@ export function WorkspaceActivity() {
         <h1 className="text-2xl font-bold text-ink">Team activity</h1>
         <a href="/" className="text-sm font-semibold text-ink underline">Back to dashboard</a>
       </header>
+      <WorkspaceOwnershipTransfers />
       {loading && <p className="text-sm text-muted" role="status">Loading activity…</p>}
       {error && <p className="text-sm text-rose-700 dark:text-rose-300" role="alert">{error}</p>}
       <Card>

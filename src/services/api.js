@@ -148,6 +148,17 @@ export const api = {
       method: "POST", requiresAuth: true, body: JSON.stringify({ token })
     });
   },
+  listWorkspaceOwnershipTransfers(signal) {
+    return request("/api/workspace-team/ownership-transfers", { requiresAuth: true, signal, cache: "no-store" });
+  },
+  requestWorkspaceOwnershipTransfer(brandId, recipientId) {
+    return workspaceTeamRequest(brandId, "ownership-transfers", { method: "POST", payload: { recipientId } });
+  },
+  resolveWorkspaceOwnershipTransfer(brandId, id, accept) {
+    return workspaceTeamRequest(brandId, `ownership-transfers/${encodeURIComponent(id)}${accept ? "/accept" : ""}`, {
+      method: accept ? "POST" : "DELETE"
+    });
+  },
   workspaceTeamMembers(brandId, signal) {
     return workspaceTeamRequest(brandId, "members", { signal });
   },
