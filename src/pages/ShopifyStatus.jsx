@@ -107,7 +107,9 @@ function ConnectionPanel({ oauthConfigured, onConnect, connecting }) {
   );
 }
 
-export function ShopifyStatus({ brandId, onBrandChange }) {
+export function ShopifyStatus({ brandId, onBrandChange, workspaceRole }) {
+  const canManageConnection = !workspaceRole || workspaceRole === "owner";
+  const canReconcile = canManageConnection || workspaceRole === "admin";
   const [status, setStatus] = useState(null);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -172,6 +174,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
   }, [connecting, disconnecting, load, syncing]);
 
   async function connect(storeUrl) {
+    if (!canManageConnection) return;
     setConnecting(true);
     setError("");
     try {
@@ -187,6 +190,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
   }
 
   async function sync() {
+    if (!canReconcile) return;
     setSyncing(true);
     setError("");
     try {
@@ -201,6 +205,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
   }
 
   async function disconnect() {
+    if (!canManageConnection) return;
     setDisconnecting(true);
     setError("");
     try {
@@ -230,7 +235,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
         onBrandChange={onBrandChange}
         action={connected ? (
           <div className="flex flex-wrap gap-2">
-            {!isDemo ? (
+            {!isDemo && canManageConnection ? (
               confirmDisconnect ? (
                 <>
                   <Button variant="danger" onClick={disconnect} disabled={disconnecting}>
@@ -246,7 +251,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
                 </Button>
               )
             ) : null}
-            <Button
+            {canReconcile && <Button
               variant="secondary"
               onClick={sync}
               disabled={syncing || loading}
@@ -254,7 +259,7 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
               {syncing ? "Reconciling" : "Reconcile"}
-            </Button>
+            </Button>}
           </div>
         ) : null}
       />
@@ -277,11 +282,11 @@ export function ShopifyStatus({ brandId, onBrandChange }) {
       {error && !loading ? <div className="mb-5"><ErrorState message={error} /></div> : null}
 
       {!loading && !error && !connected ? (
-        <ConnectionPanel
+        canManageConnection ? <ConnectionPanel
           oauthConfigured={Boolean(status?.oauthConfigured)}
           connecting={connecting}
           onConnect={connect}
-        />
+        /> : <Card><p className="text-sm text-muted">The workspace owner manages the Shopify connection.</p></Card>
       ) : null}
 
       {!loading && !error && connected ? (
