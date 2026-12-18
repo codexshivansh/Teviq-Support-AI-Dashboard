@@ -245,7 +245,7 @@ function WorkspaceSetupStatus({ brandId, onClose }) {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let controller;
     let expiryTimer;
     function checkExpiry(expiresAt) {
       const remaining = Date.parse(expiresAt) - Date.now();
@@ -256,15 +256,35 @@ function WorkspaceSetupStatus({ brandId, onClose }) {
       setSetup(null);
       setError("Workspace access expired.");
     }
-    api.platformWorkspaceSetup(brandId, controller.signal).then(result => {
-      if (controller.signal.aborted) return;
-      setSetup(result);
-      checkExpiry(result.scopeExpiresAt);
-    }).catch(failure => {
-      if (!controller.signal.aborted) setError(errorText(failure));
-    });
+
+    function refreshVisibleSetup() {
+      controller?.abort();
+      clearTimeout(expiryTimer);
+      setSetup(null);
+      setError("");
+      if (document.visibilityState !== "visible") return;
+
+      const request = new AbortController();
+      controller = request;
+      api.platformWorkspaceSetup(brandId, request.signal).then(result => {
+        if (request.signal.aborted) return;
+        const expiresAt = Date.parse(result.scopeExpiresAt);
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+          setError("Workspace access expired.");
+          return;
+        }
+        setSetup(result);
+        checkExpiry(result.scopeExpiresAt);
+      }).catch(failure => {
+        if (!request.signal.aborted) setError(errorText(failure));
+      });
+    }
+
+    document.addEventListener("visibilitychange", refreshVisibleSetup);
+    refreshVisibleSetup();
     return () => {
-      controller.abort();
+      document.removeEventListener("visibilitychange", refreshVisibleSetup);
+      controller?.abort();
       clearTimeout(expiryTimer);
     };
   }, [brandId, revision]);
