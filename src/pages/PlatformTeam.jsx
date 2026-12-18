@@ -26,6 +26,10 @@ function errorText(error) {
 
 const auditActions = {
   "platform.member.updated": "Staff access updated",
+  "platform.invitation.created": "Staff invitation created",
+  "platform.invitation.replaced": "Staff invitation replaced",
+  "platform.invitation.accepted": "Staff invitation accepted",
+  "platform.invitation.revoked": "Staff invitation revoked",
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.scope.granted": "Workspace access granted",
   "workspace.scope.revoked": "Workspace access revoked"
@@ -80,6 +84,7 @@ function PlatformAudit() {
           </div>
           <p className="break-all text-sm text-muted">By {event.actorId}</p>
           {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
+          {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
           {event.memberId && <>
             <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>
             <p className="text-sm text-muted">
