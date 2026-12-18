@@ -261,6 +261,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
   const [members, setMembers] = useState(emptyPage);
+  const [filteredMembers, setFilteredMembers] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -291,6 +292,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         if (controller.signal.aborted) return;
         setDirectory({ items: workspaces.workspaces, next: workspaces.next });
         setMembers(staff ? { items: staff.members, next: staff.next } : emptyPage);
+        setFilteredMembers(null);
         setTransfers(existingTransfers.transfers);
         setProfile(current);
       } catch (failure) {
@@ -310,10 +312,35 @@ export function PlatformTeam({ onSignOut, billingReview }) {
       if (kind === "workspaces") {
         const page = await api.platformTeamWorkspaces(directory.next);
         setDirectory(current => ({ items: [...current.items, ...page.workspaces], next: page.next }));
+      } else if (filteredMembers) {
+        const page = await api.platformTeamMembers(filteredMembers.next, undefined, filteredMembers.filters);
+        setFilteredMembers(current => ({ ...current, items: [...current.items, ...page.members], next: page.next }));
       } else {
         const page = await api.platformTeamMembers(members.next);
         setMembers(current => ({ items: [...current.items, ...page.members], next: page.next }));
       }
+    } catch (failure) {
+      if (failure.status === 401 || failure.status === 403) setProfile(null);
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function filterMembers(event) {
+    event.preventDefault();
+    const filters = Object.fromEntries([...new FormData(event.currentTarget)]
+      .map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+    setConfirmId(null);
+    setError("");
+    if (Object.keys(filters).length === 0) {
+      setFilteredMembers(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const page = await api.platformTeamMembers(null, undefined, filters);
+      setFilteredMembers({ filters, items: page.members, next: page.next });
     } catch (failure) {
       if (failure.status === 401 || failure.status === 403) setProfile(null);
       setError(errorText(failure));
@@ -330,6 +357,13 @@ export function PlatformTeam({ onSignOut, billingReview }) {
       await api.updatePlatformTeamMember(member.userId, changes);
       setMembers(current => ({
         ...current, items: current.items.map(item => item.userId === member.userId ? { ...item, ...changes } : item)
+      }));
+      setFilteredMembers(current => current && ({
+        ...current,
+        items: current.items
+          .map(item => item.userId === member.userId ? { ...item, ...changes } : item)
+          .filter(item => (!current.filters.role || item.role === current.filters.role) &&
+            (!current.filters.status || item.status === current.filters.status))
       }));
       setNotice("Staff access updated.");
       setConfirmId(null);
@@ -457,8 +491,33 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         <WorkspaceScopeControls members={members.items} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
       {profile?.role === "platform_owner" && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Staff access</h2>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={filterMembers}>
+          <label className="grid gap-1 text-sm text-muted">User ID starts with
+            <input name="userPrefix" pattern="[A-Za-z0-9_\-]+" maxLength={200} disabled={busy}
+              className="rounded-xl border border-line bg-transparent px-3 py-2 text-ink" />
+          </label>
+          <label className="grid gap-1 text-sm text-muted">Role
+            <select name="role" disabled={busy} className="rounded-xl border border-line bg-panel px-3 py-2 text-ink">
+              <option value="">All roles</option>
+              {Object.entries(roleNames).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm text-muted">Status
+            <select name="status" disabled={busy} className="rounded-xl border border-line bg-panel px-3 py-2 text-ink">
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+              <option value="removed">Removed</option>
+            </select>
+          </label>
+          <Button type="submit" disabled={busy}>Apply filters</Button>
+          {filteredMembers && <Button type="reset" variant="secondary" disabled={busy}
+            onClick={() => { setFilteredMembers(null); setConfirmId(null); }}>Clear filters</Button>}
+        </form>
+        {(filteredMembers ?? members).items.length === 0 &&
+          <p className="text-sm text-muted">{filteredMembers ? "No staff match these filters." : "No staff members."}</p>}
         <ul className="divide-y divide-line">
-          {members.items.map(member => <li key={member.userId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          {(filteredMembers ?? members).items.map(member => <li key={member.userId} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0">
               <p className="break-all text-sm font-semibold text-ink">{member.userId}</p>
               <p className="text-sm capitalize text-muted">{roleNames[member.role]} · {member.status}</p>
@@ -479,7 +538,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
             </div>}
           </li>)}
         </ul>
-        {members.next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
+        {(filteredMembers ?? members).next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
       </Card>}
       {profile?.role === "platform_owner" && <PlatformInvitations staffRoles={staffRoles} errorText={errorText} />}
       {profile?.role === "platform_owner" && <PlatformAudit />}

@@ -146,8 +146,11 @@ export const api = {
       method: "POST", requiresAuth: true, body: JSON.stringify({ token })
     });
   },
-  platformTeamMembers(after, signal) {
-    return platformTeamPage("members", after, signal);
+  platformTeamMembers(after, signal, filters) {
+    if (!filters) return platformTeamPage("members", after, signal);
+    const query = new URLSearchParams(filters);
+    if (after) query.set("after", after);
+    return request(`/api/platform-team/members?${query}`, { requiresAuth: true, signal });
   },
   updatePlatformTeamMember(userId, changes) {
     return request(`/api/platform-team/members/${encodeURIComponent(userId)}`, {
