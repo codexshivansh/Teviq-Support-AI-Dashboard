@@ -94,14 +94,14 @@ function ClerkAuthProvider({ children }) {
         }
       },
       startDemoSession,
-      signOut: async () => {
+      signOut: async (options) => {
         setStoredDemoSession(false);
         if (isDemoSession) {
           stopDemoSession();
           return;
         }
 
-        await clerkSignOut();
+        await clerkSignOut(options?.redirectUrl ? { redirectUrl: options.redirectUrl } : undefined);
       }
     }),
     [clerkSignOut, getToken, isDemoSession, isLoaded, isSignedIn, startDemoSession, stopDemoSession, user]

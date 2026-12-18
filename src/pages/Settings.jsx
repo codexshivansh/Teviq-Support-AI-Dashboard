@@ -10,6 +10,8 @@ import { api } from "../services/api";
 import { useTeviqAuth } from "../auth/AuthContext";
 import { DEFAULT_WELCOME_MESSAGE, DEFAULT_QUICK_ACTIONS, DEFAULT_APPEARANCE } from "../data/widget";
 import { WidgetAppearanceEditor } from "../components/WidgetAppearanceEditor";
+import { workspaceTeamAvailable } from "../lib/workspaceTeam";
+import { WorkspaceTeamPanel } from "../components/WorkspaceTeamPanel";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { loadFacebookSdk, startWhatsAppEmbeddedSignup } from "../lib/whatsappEmbeddedSignup";
 
@@ -371,6 +373,8 @@ export function Settings({ brandId, onBrandChange }) {
         brandId={brandId}
         onBrandChange={onBrandChange}
       />
+      {workspaceTeamAvailable()
+        && !isDemoSession && brandId && <WorkspaceTeamPanel key={brandId} brandId={brandId} />}
 
       {busy ? <LoadingState label="Loading brand settings" /> : null}
       {(brandsError || error) && !busy ? <ErrorState message={brandsError || error} /> : null}

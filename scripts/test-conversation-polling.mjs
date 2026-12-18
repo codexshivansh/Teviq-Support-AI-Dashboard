@@ -14,11 +14,13 @@ let revision = 0;
 let done = 0;
 let errors = 0;
 const received = [];
+let denials = 0;
 const requests = [];
 const stop = startConversationPolling({
   load: () => { calls++; return new Promise((resolve, reject) => requests.push({ resolve, reject })); },
   onData: (result) => received.push(result),
   onInitialError: () => errors++,
+  onAccessDenied: () => denials++,
   onInitialComplete: () => done++,
   getRevision: () => revision
 });
@@ -53,11 +55,16 @@ assert.equal(errors, 0, "background failures should preserve the visible inbox")
 assert.equal(done, 1, "background polling must not trigger the initial loading screen");
 tick();
 assert.equal(calls, 5);
+requests[4].reject(Object.assign(new Error("Access revoked"), { status: 403 }));
+await flush();
+assert.equal(denials, 1, "background authorization denial should invalidate visible transcripts");
+tick();
+assert.equal(calls, 6);
 stop();
-requests[4].resolve("after unmount or workspace change");
+requests[5].resolve("after unmount or workspace change");
 await flush();
 assert.deepEqual(received, ["initial", "fresh"]);
 assert(cleared);
 window.dispatchEvent(new Event("focus"));
-assert.equal(calls, 5, "cleanup must remove event handlers");
+assert.equal(calls, 6, "cleanup must remove event handlers");
 console.log("PASS inbox polling: periodic/focus/visibility refresh, no overlap, stale-send protection, background error handling and cleanup.");

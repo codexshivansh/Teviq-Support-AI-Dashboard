@@ -3,7 +3,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
 import { useTeviqAuth } from "../auth/AuthContext";
 
-export function LoginPage() {
+export function LoginPage({ returnPath } = {}) {
   const { authError, clerkConfigured, isDemoLoginEnabled, startDemoSession } = useTeviqAuth();
   const loginBenefits = [
     "Brand-isolated workspaces",
@@ -64,6 +64,7 @@ export function LoginPage() {
             {clerkConfigured ? (
               <SignIn
                 routing="hash"
+                forceRedirectUrl={returnPath}
                 appearance={{
                   elements: {
                     cardBox: "shadow-none border-0 w-full",

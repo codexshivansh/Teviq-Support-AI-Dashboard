@@ -1,6 +1,6 @@
 // Refresh without replacing the page with a loading screen or overlapping
 // requests. Hidden tabs pause polling and catch up when brought forward.
-export function startConversationPolling({ load, onData, onInitialError, onInitialComplete, getRevision = () => 0 }) {
+export function startConversationPolling({ load, onData, onInitialError, onAccessDenied, onInitialComplete, getRevision = () => 0 }) {
   let active = true;
   let inFlight = false;
   let pending = false;
@@ -16,7 +16,8 @@ export function startConversationPolling({ load, onData, onInitialError, onIniti
       if (active && revision === getRevision()) onData(result);
       else if (active) pending = true;
     } catch (error) {
-      if (active && initial) onInitialError(error);
+      if (active && onAccessDenied && (error.status === 401 || error.status === 403)) onAccessDenied();
+      else if (active && initial) onInitialError(error);
     } finally {
       inFlight = false;
       if (active && initial) { initial = false; onInitialComplete(); }

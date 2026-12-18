@@ -178,11 +178,15 @@ function getReplyWindowStatus(conversation, conversations, now, channel) {
   return { open: elapsedMs >= 0 && elapsedMs < WHATSAPP_WINDOW_MS };
 }
 
-export function Conversations({ brandId, onBrandChange, isTeviqAdmin }) {
+export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceRole }) {
   const [status, setStatus] = useState("all");
   const [intent, setIntent] = useState("all");
   const [search, setSearch] = useState("");
   const [channelTab, setChannelTab] = useState("all");
+  const [scope, setScope] = useState("all");
+  const teamInbox = Boolean(workspaceRole);
+  const canManageConversations = ["owner", "admin", "manager"].includes(workspaceRole);
+  const activeScope = workspaceRole === "agent" ? "mine" : scope;
   const [selectedId, setSelectedId] = useState(undefined);
   const [allConversations, setAllConversations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -202,7 +206,9 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin }) {
     setLoading(true);
     setError("");
     return startConversationPolling({
-      load: () => channelTab === "all" ? api.getConversations(brandId) : api.getConversationsByChannel(brandId, channelTab),
+      load: () => teamInbox
+        ? api.getWorkspaceTeamConversations(brandId, channelTab, activeScope)
+        : channelTab === "all" ? api.getConversations(brandId) : api.getConversationsByChannel(brandId, channelTab),
       getRevision: () => sendRevision.current,
       onData: (result) => {
         const incoming = result?.conversations || [];
@@ -213,9 +219,15 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin }) {
         setError("");
       },
       onInitialError: (err) => setError(err.message),
+      onAccessDenied: teamInbox ? () => {
+        setAllConversations([]);
+        setSelectedId(undefined);
+        setReplyText("");
+        setError("Workspace conversation access is unavailable.");
+      } : undefined,
       onInitialComplete: () => setLoading(false)
     });
-  }, [brandId, channelTab]);
+  }, [brandId, channelTab, teamInbox, activeScope]);
 
   const conversations = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -295,7 +307,16 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin }) {
       </div>
 
       <ChannelTabs activeTab={channelTab} onChange={setChannelTab} />
-      <ChannelReviewQueue key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />
+      {teamInbox && canManageConversations && <label className="mb-3 flex items-center gap-2 text-sm text-ink">
+        Assignment
+        <select value={scope} onChange={event => setScope(event.target.value)}
+          className="rounded-xl border border-line bg-transparent px-3 py-2">
+          <option value="all">All conversations</option>
+          <option value="mine">Assigned to me</option>
+          <option value="unassigned">Unassigned</option>
+        </select>
+      </label>}
+      {!teamInbox && <ChannelReviewQueue key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />}
 
       {loading ? <LoadingState label="Loading conversations" /> : null}
       {error && !loading ? <ErrorState message={error} /> : null}
@@ -430,7 +451,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin }) {
                     {selected.channel === "whatsapp" && selected.status === "escalated" ? <StatusPill status="escalated" /> : null}
                     {selected.channel !== "instagram" && selected.customerId && customerLabel(selected) !== formatPhone(selected.customerId) ? <span className="truncate text-[11px] text-slate-400">{formatPhone(selected.customerId)}</span> : null}
                   </div>
-                  <ConversationHandoffControl key={`${brandId}:${selected.channel}:${selected.customerId}`} brandId={brandId} channel={selected.channel} customerId={selected.customerId} refreshKey={sendRevision.current} />
+                  {(!teamInbox || canManageConversations) && <ConversationHandoffControl key={`${brandId}:${selected.channel}:${selected.customerId}`} brandId={brandId} channel={selected.channel} customerId={selected.customerId} refreshKey={sendRevision.current} />}
                 </div>
 
                 <div

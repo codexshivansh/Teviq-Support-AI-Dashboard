@@ -70,7 +70,88 @@ async function request(path, options = {}) {
   return data;
 }
 
+function workspaceTeamRequest(brandId, action, { method = "GET", payload, signal } = {}) {
+  return request(`/api/workspace-team/${encodeURIComponent(brandId)}/${action}`, {
+    method, signal, requiresAuth: true,
+    ...(payload ? { body: JSON.stringify(payload) } : {})
+  });
+}
+
+function platformTeamPage(path, after, signal) {
+  const query = after ? `?after=${encodeURIComponent(after)}` : "";
+  return request(`/api/platform-team/${path}${query}`, { requiresAuth: true, signal });
+}
+
 export const api = {
+  platformTeamProfile(signal) {
+    return request("/api/platform-team/me", { requiresAuth: true, signal });
+  },
+  platformTeamWorkspaces(after, signal) {
+    return platformTeamPage("workspaces", after, signal);
+  },
+  platformOwnerTransfers(signal) {
+    return request("/api/platform-team/owner-transfers", { requiresAuth: true, signal });
+  },
+  requestPlatformOwnerTransfer(recipientId) {
+    return request("/api/platform-team/owner-transfers", {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ recipientId })
+    });
+  },
+  resolvePlatformOwnerTransfer(transferId, accept) {
+    const id = encodeURIComponent(transferId);
+    return request(`/api/platform-team/owner-transfers/${id}${accept ? "/accept" : ""}`, {
+      method: accept ? "POST" : "DELETE", requiresAuth: true
+    });
+  },
+  platformTeamMembers(after, signal) {
+    return platformTeamPage("members", after, signal);
+  },
+  updatePlatformTeamMember(userId, changes) {
+    return request(`/api/platform-team/members/${encodeURIComponent(userId)}`, {
+      method: "PATCH", requiresAuth: true, body: JSON.stringify(changes)
+    });
+  },
+  listWorkspaceTeam(signal) {
+    return request("/api/workspace-team", { requiresAuth: true, signal });
+  },
+  acceptWorkspaceInvitation(token) {
+    return request("/api/workspace-team/invitations/accept", {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ token })
+    });
+  },
+  workspaceTeamMembers(brandId, signal) {
+    return workspaceTeamRequest(brandId, "members", { signal });
+  },
+  workspaceTeamInvitations(brandId, signal) {
+    return workspaceTeamRequest(brandId, "invitations", { signal });
+  },
+  updateWorkspaceMember(brandId, userId, field, value) {
+    return workspaceTeamRequest(brandId, `members/${encodeURIComponent(userId)}/${field}`, {
+      method: "PATCH", payload: { [field]: value }
+    });
+  },
+  setWorkspaceMemberPermission(brandId, userId, permission, allowed) {
+    return workspaceTeamRequest(brandId,
+      `members/${encodeURIComponent(userId)}/permissions/${encodeURIComponent(permission)}`,
+      { method: "PUT", payload: { allowed } });
+  },
+  setWorkspaceDowngradeRetention(brandId, replacementId, memberIds) {
+    return workspaceTeamRequest(brandId, `downgrades/${encodeURIComponent(replacementId)}/retention`, {
+      method: "PUT", payload: { memberIds }
+    });
+  },
+  workspaceMemberAudit(brandId, signal) {
+    return workspaceTeamRequest(brandId, "member-audit", { signal });
+  },
+  createWorkspaceInvitation(brandId, email, role) {
+    return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role } });
+  },
+  resendWorkspaceInvitation(brandId, invitationId) {
+    return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}/resend`, { method: "POST" });
+  },
+  revokeWorkspaceInvitation(brandId, invitationId) {
+    return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
+  },
   subscriptionPlans() { return request('/api/subscriptions/plans', { requiresAuth: true }); },
   subscriptionStatus(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal, cache: "no-store" }); },
   workspaceRetention(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/retention`, { requiresAuth: true, signal, cache: 'no-store' }); },
@@ -361,6 +442,11 @@ export const api = {
   },
   getAnalytics(brandId, days = 30) {
     return request(`/api/analytics/${brandId}?days=${days}`, { requiresAuth: true });
+  },
+  getWorkspaceTeamConversations(brandId, channel, scope) {
+    const params = new URLSearchParams({ scope });
+    if (channel !== "all") params.set("channel", channel);
+    return request(`/api/conversations/${encodeURIComponent(brandId)}?${params}`, { requiresAuth: true });
   },
   getConversations(brandId, days = null) {
     const timeFilter = days ? `?days=${days}` : "";

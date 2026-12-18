@@ -1,0 +1,256 @@
+import { useEffect, useState } from "react";
+import { workspaceInvitationPath } from "../lib/workspaceTeam";
+import { api } from "../services/api";
+import { Button } from "./Button";
+import { Card } from "./Card";
+
+const roles = { admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
+const permissions = { "knowledge.read": "Read knowledge", "analytics.read": "Read analytics" };
+const permissionLabel = (value) => value === true ? "Allow" : value === false ? "Deny" : "Role default";
+const field = "rounded-xl border border-line bg-transparent px-3 py-2 text-sm text-ink";
+const messages = {
+  retention_selection_unavailable: "This downgrade or member selection is no longer available.",
+  team_custom_permissions_unavailable: "Custom permissions require a verified Standard or Growth paid cycle.",
+  team_paid_cycle_required: "A verified paid cycle is required to add or reactivate a member.",
+  team_invitation_exists: "This email already has a pending invitation.",
+  team_seat_limit_reached: "All seats are in use or reserved by pending invitations."
+};
+
+function DowngradeRetention({ downgrade, members, disabled, onSave }) {
+  const activeMembers = members.filter(member => member.status === "active");
+  const [selection, setSelection] = useState(downgrade.retainedUserIds);
+  const selected = selection.filter(id => activeMembers.some(member => member.userId === id));
+  const limit = downgrade.seatLimit - 1;
+
+  return (
+    <form className="space-y-3 rounded-xl border border-line px-3 py-3" onSubmit={event => {
+      event.preventDefault();
+      onSave(selected);
+    }}>
+      <div>
+        <h3 className="text-sm font-bold text-ink">Scheduled downgrade</h3>
+        <p className="text-sm text-muted">
+          {downgrade.seatLimit} total seats · {new Date(downgrade.effectiveAt).toLocaleString()}
+        </p>
+      </div>
+      <fieldset disabled={disabled} className="space-y-2">
+        <legend className="mb-2 text-sm text-ink">
+          Prioritize up to {limit} team members. The owner keeps a seat automatically.
+        </legend>
+        {activeMembers.map(member => {
+          const checked = selected.includes(member.userId);
+          return <label key={member.userId} className="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={checked} disabled={!checked && selected.length >= limit}
+              onChange={() => setSelection(checked
+                ? selected.filter(id => id !== member.userId)
+                : [...selected, member.userId])} />
+            <span className="break-all">{member.userId} · {roles[member.role]}</span>
+          </label>;
+        })}
+      </fieldset>
+      <p className="text-xs text-muted">{selected.length} selected. Any remaining seats go to the earliest active members.</p>
+      <Button type="submit" variant="secondary" disabled={disabled}>Save retention choices</Button>
+    </form>
+  );
+}
+
+export function WorkspaceTeamPanel({ brandId }) {
+  const [roster, setRoster] = useState(null);
+  const [invites, setInvites] = useState([]);
+  const [audit, setAudit] = useState([]);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("agent");
+  const [busy, setBusy] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [token, setToken] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    Promise.all([
+      api.workspaceTeamMembers(brandId, controller.signal),
+      api.workspaceTeamInvitations(brandId, controller.signal),
+      api.workspaceMemberAudit(brandId, controller.signal)
+    ]).then(([members, invitations, activity]) => {
+      if (controller.signal.aborted) return;
+      setRoster(members);
+      setInvites(invitations.invitations);
+      setAudit(activity.events);
+    }).catch((failure) => {
+      if (controller.signal.aborted) return;
+      if (failure.status === 403 || failure.status === 404) setHidden(true);
+      else setError("Team details could not be loaded.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [brandId, revision]);
+
+  async function mutate(action, success) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setToken("");
+    try {
+      const result = await action();
+      if (result?.token) setToken(result.token);
+      setNotice(success);
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setError(messages[failure.data?.error] || "This change could not be completed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (hidden) return null;
+
+  const canSetOverrides = roster?.paidEntitlements?.customPermissions === true;
+  const seatLimit = roster?.paidEntitlements?.seatLimit;
+  const activeSeats = roster ? 1 + roster.members.filter(member => member.status === "active").length : 0;
+
+  return (
+    <Card className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-ink">Workspace team</h2>
+          {roster && <p className="mt-1 text-sm text-muted">
+            {activeSeats} active · {invites.length} reserved
+            {seatLimit ? ` · ${Math.max(0, seatLimit - activeSeats - invites.length)} available of ${seatLimit}` : " · Paid seat allocation unavailable"}
+          </p>}
+        </div>
+        {roster && <span className="text-sm font-semibold text-muted">Owner access</span>}
+      </div>
+
+      {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-rose-700 dark:text-rose-300">
+        {error}
+        {!roster && <Button variant="secondary" onClick={() => { setError(""); setRevision(value => value + 1); }}>Retry</Button>}
+      </div>}
+      {loading && <p role="status" className="text-sm text-muted">Loading team details…</p>}
+      {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
+
+      {roster && <>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
+          event.preventDefault();
+          void mutate(async () => {
+            const result = await api.createWorkspaceInvitation(brandId, email, role);
+            setEmail("");
+            return result;
+          }, "Invitation created.");
+        }}>
+          <label className="grid grow gap-1 text-sm font-medium text-ink">
+            Email address
+            <input className={field} type="email" maxLength={254} required value={email}
+              onChange={event => setEmail(event.target.value)} disabled={loading || busy} />
+          </label>
+          <label className="grid gap-1 text-sm font-medium text-ink">
+            Role
+            <select className={field} value={role} onChange={event => setRole(event.target.value)} disabled={loading || busy}>
+              {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <Button type="submit" disabled={busy || loading || !seatLimit}>Create invitation</Button>
+        </form>
+
+        {token && <label className="grid gap-1 text-sm font-medium text-ink">
+          Invitation code for the recipient
+          <span className="font-normal text-muted">Share this code and the <a className="underline" href={workspaceInvitationPath} target="_blank" rel="noreferrer">invitation page</a>.</span>
+          <input className={field} readOnly value={token} onFocus={event => event.target.select()} />
+        </label>}
+
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold text-ink">Members</h3>
+          {!roster.members.length && <p className="text-sm text-muted">You’re the only member.</p>}
+          {roster.members.map(member => (
+            <div key={member.userId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
+              <div className="min-w-0">
+                <p className="break-all text-sm font-semibold text-ink">{member.userId}</p>
+                <p className="text-sm capitalize text-muted">{member.status}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <select aria-label={`Role for ${member.userId}`} className={field} value={member.role} disabled={busy || loading}
+                  onChange={event => void mutate(() => api.updateWorkspaceMember(brandId, member.userId, "role", event.target.value), "Role updated.")}>
+                  {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <Button variant="secondary" disabled={busy || loading}
+                  onClick={() => void mutate(() => api.updateWorkspaceMember(brandId, member.userId, "status",
+                    member.status === "active" ? "suspended" : "active"), "Member access updated.")}>
+                  {member.status === "active" ? "Suspend" : "Reactivate"}
+                </Button>
+              </div>
+              {(canSetOverrides || Object.keys(member.permissionOverrides || {}).length > 0) &&
+                <div className="flex w-full flex-wrap gap-3 border-t border-line pt-3">
+                  {Object.entries(permissions).map(([permission, label]) => {
+                    const current = member.permissionOverrides?.[permission];
+                    return <label key={permission} className="grid grow gap-1 text-sm text-ink">
+                      {label}
+                      <select aria-label={`${label} for ${member.userId}`} className={field}
+                        value={permissionLabel(current)} disabled={busy || loading}
+                        onChange={event => {
+                          const value = event.target.value;
+                          void mutate(() => api.setWorkspaceMemberPermission(brandId, member.userId, permission,
+                            value === "Role default" ? null : value === "Allow"), "Permission updated.");
+                        }}>
+                        <option>Role default</option>
+                        <option disabled={!canSetOverrides || member.role === "agent"}>Allow</option>
+                        <option disabled={!canSetOverrides}>Deny</option>
+                      </select>
+                      {!canSetOverrides && current != null &&
+                        <span className="text-xs text-muted">Inactive on the current plan.</span>}
+                    </label>;
+                  })}
+                </div>}
+            </div>
+          ))}
+        </section>
+
+        {roster.scheduledDowngrade && <DowngradeRetention
+          key={`${roster.scheduledDowngrade.replacementId}:${roster.scheduledDowngrade.retainedUserIds.join(",")}`}
+          downgrade={roster.scheduledDowngrade} members={roster.members} disabled={busy || loading}
+          onSave={memberIds => void mutate(
+            () => api.setWorkspaceDowngradeRetention(brandId, roster.scheduledDowngrade.replacementId, memberIds),
+            "Retention choices saved."
+          )}
+        />}
+
+        <section className="space-y-3">
+          <h3 className="text-sm font-bold text-ink">Pending invitations</h3>
+          {!invites.length && <p className="text-sm text-muted">No pending invitations.</p>}
+          {invites.map(invite => (
+            <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
+              <div className="min-w-0">
+                <p className="break-all text-sm font-semibold text-ink">{invite.email}</p>
+                <p className="text-sm text-muted">{roles[invite.role]} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" disabled={busy || loading}
+                  onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id), "New invitation code created.")}>Replace code</Button>
+                <Button variant="danger" disabled={busy || loading}
+                  onClick={() => void mutate(() => api.revokeWorkspaceInvitation(brandId, invite.id), "Invitation revoked.")}>Revoke</Button>
+              </div>
+            </div>
+          ))}
+        </section>
+        <details className="rounded-xl border border-line px-3 py-2">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">Membership activity</summary>
+          {audit.length ? <ul className="mt-3 space-y-3">
+            {audit.map(event => (
+              <li key={event.id} className="border-t border-line pt-2 text-sm text-ink">
+                <p>{event.permission
+                  ? `${permissions[event.permission]}: ${permissionLabel(event.previous_permission_allowed)} → ${permissionLabel(event.new_permission_allowed)}`
+                  : event.new_role
+                    ? `Role: ${roles[event.previous_role]} → ${roles[event.new_role]}`
+                    : `Status: ${event.previous_status} → ${event.new_status}`}</p>
+                <p className="break-all text-xs text-muted">{event.member_user_id} · {new Date(event.occurred_at).toLocaleString()}</p>
+              </li>
+            ))}
+          </ul> : <p className="mt-2 text-sm text-muted">No membership changes recorded.</p>}
+        </details>
+      </>}
+    </Card>
+  );
+}

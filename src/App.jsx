@@ -7,6 +7,8 @@ import { useBrands } from "./hooks/useBrands";
 import { LoginPage } from "./components/LoginPage";
 import { useTeviqAuth } from "./auth/AuthContext";
 import { setAuthTokenGetter } from "./services/api";
+import { platformTeamAvailable, platformTeamPath } from "./lib/platformTeam";
+import { workspaceInvitationPath, workspaceTeamAvailable } from "./lib/workspaceTeam";
 
 rememberPurchase(window.location.search, sessionStorage);
 
@@ -23,6 +25,8 @@ const Playground = lazyNamed(() => import("./pages/Playground"), "Playground");
 const ShopifyStatus = lazyNamed(() => import("./pages/ShopifyStatus"), "ShopifyStatus");
 const AnalyticsPreview = lazyNamed(() => import("./pages/AnalyticsPreview"), "AnalyticsPreview");
 const WidgetInstall = lazyNamed(() => import("./pages/WidgetInstall"), "WidgetInstall");
+const PlatformTeam = lazyNamed(() => import("./pages/PlatformTeam"), "PlatformTeam");
+const WorkspaceInvitation = lazyNamed(() => import("./pages/WorkspaceInvitation"), "WorkspaceInvitation");
 const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const Onboarding = lazyNamed(() => import("./pages/Onboarding"), "Onboarding");
 
@@ -140,7 +144,8 @@ function WorkspaceLoading({ fullScreen = false }) {
 
 export default function App() {
   const auth = useTeviqAuth();
-  const { brands, loading: brandsLoading } = useBrands(auth.isAuthenticated);
+  const platformPage = platformTeamAvailable() && window.location.pathname === platformTeamPath;
+  const { brands, loading: brandsLoading, error: brandsError } = useBrands(auth.isAuthenticated && !platformPage);
   const [activePage, setActivePage] = useState(() => pageFromPath(window.location.pathname));
   const [brandId, setBrandId] = useState(getInitialBrandId);
   const [onboardingCompleteOverride, setOnboardingCompleteOverride] = useState(false);
@@ -155,15 +160,20 @@ export default function App() {
   const user = auth.user;
   const publicMetadata = user?.publicMetadata || {};
   const isTeviqAdmin = !auth.isDemoSession && publicMetadata.role === "teviq_admin";
-  const canSelectWorkspace = isTeviqAdmin || auth.isDemoSession;
+  const teamMode = workspaceTeamAvailable();
+  const invitationPage = teamMode && window.location.pathname === workspaceInvitationPath;
+  const canSelectWorkspace = teamMode ? brands.length > 1 : isTeviqAdmin || auth.isDemoSession;
   const onboardingComplete = publicMetadata.onboarding_complete === true || onboardingCompleteOverride;
   const shouldShowOnboarding = !auth.isDemoSession && !isTeviqAdmin && !onboardingComplete && !onboardingMinimized;
-  const assignedBrandId = getBrandIdFromMetadata(publicMetadata, brands);
+  const assignedBrandId = teamMode ? brands[0]?.id : getBrandIdFromMetadata(publicMetadata, brands);
   const hasAssignedBrand = Boolean(assignedBrandId);
   const storedBrandIsValid = brandsLoading ? true : brands.some((brand) => brand.id === brandId);
-  const activeBrandId = canSelectWorkspace
-    ? (storedBrandIsValid ? brandId : auth.isDemoSession ? DEMO_BRAND_ID : DEFAULT_BRAND_ID)
-    : assignedBrandId;
+  const activeBrandId = teamMode
+    ? brands.find((brand) => brand.id === brandId)?.id || assignedBrandId
+    : canSelectWorkspace
+      ? (storedBrandIsValid ? brandId : auth.isDemoSession ? DEMO_BRAND_ID : DEFAULT_BRAND_ID)
+      : assignedBrandId;
+  const workspaceRole = teamMode ? brands.find(brand => brand.id === activeBrandId)?.role : undefined;
   const handleBrandChange = canSelectWorkspace ? setBrandId : undefined;
 
   setAuthTokenGetter(auth.getAuthToken, {
@@ -177,19 +187,19 @@ export default function App() {
   }, [auth]);
 
   useEffect(() => {
-    if (!activeBrandId) return;
+    if (platformPage || !activeBrandId) return;
     try {
       localStorage.setItem("teviq:selectedBrandId", activeBrandId);
     } catch {
       // Local storage can be unavailable in restricted browsers; ignore for demo mode.
     }
-  }, [activeBrandId]);
+  }, [activeBrandId, platformPage]);
 
   useEffect(() => {
-    if (!auth.isAuthenticated) return;
+    if (platformPage || !auth.isAuthenticated || (teamMode && brandsLoading)) return;
     if (brandId === activeBrandId) return;
     setBrandId(activeBrandId);
-  }, [activeBrandId, auth.isAuthenticated, brandId]);
+  }, [activeBrandId, auth.isAuthenticated, brandId, brandsLoading, platformPage, teamMode]);
 
   useEffect(() => {
     const handlePopState = () => setActivePage(pageFromPath(window.location.pathname));
@@ -217,10 +227,27 @@ export default function App() {
   }
 
   if (!auth.isAuthenticated) {
-    return <LoginPage />;
+    return <LoginPage returnPath={platformPage ? platformTeamPath : invitationPage ? workspaceInvitationPath : undefined} />;
   }
 
-  if (shouldShowOnboarding) {
+  if (platformPage) {
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}>
+      <PlatformTeam onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })} />
+    </Suspense>;
+  }
+
+  if (invitationPage) {
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}>
+      <WorkspaceInvitation onSignOut={() => auth.signOut({ redirectUrl: workspaceInvitationPath })} />
+    </Suspense>;
+  }
+
+  if (teamMode && brandsLoading) return <WorkspaceLoading fullScreen />;
+  if (teamMode && brandsError) {
+    return <main className="grid min-h-screen place-items-center"><p role="alert">Workspace access could not be loaded. Refresh to try again.</p></main>;
+  }
+
+  if (shouldShowOnboarding && !(teamMode && hasAssignedBrand)) {
     return (
       <Suspense fallback={<WorkspaceLoading fullScreen />}>
         <Onboarding
@@ -237,7 +264,7 @@ export default function App() {
     );
   }
 
-  if (!canSelectWorkspace && !hasAssignedBrand) {
+  if (!canSelectWorkspace && !auth.isDemoSession && !hasAssignedBrand) {
     return <BrandNotConfigured onSignOut={auth.signOut} />;
   }
 
@@ -245,7 +272,7 @@ export default function App() {
     <Layout activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
-          key={activePage}
+          key={teamMode ? `${activeBrandId}:${activePage}` : activePage}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
@@ -253,7 +280,7 @@ export default function App() {
           className={activePage === "conversations" ? "xl:h-full xl:min-h-0" : ""}
         >
           <Suspense fallback={<WorkspaceLoading />}>
-            <Page brandId={activeBrandId} onBrandChange={handleBrandChange} onNavigate={navigate} isTeviqAdmin={isTeviqAdmin} />
+            <Page workspaceRole={workspaceRole} brandId={activeBrandId} onBrandChange={handleBrandChange} onNavigate={navigate} isTeviqAdmin={isTeviqAdmin} />
           </Suspense>
         </motion.div>
       </AnimatePresence>
