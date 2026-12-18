@@ -446,11 +446,11 @@ export const api = {
       method: "DELETE"
     });
   },
-  sendInstagramMessage(brandId, customerId, text) {
+  sendInstagramMessage(brandId, customerId, text, requestId) {
     return request(`/api/instagram/${brandId}/send`, {
       requiresAuth: true,
       method: "POST",
-      body: JSON.stringify({ customerId, text })
+      body: JSON.stringify({ customerId, text, requestId })
     });
   },
   getWhatsAppStatus(brandId) {
@@ -497,11 +497,11 @@ export const api = {
     return request(`/api/conversations/${brandId}?${params.toString()}`, { requiresAuth: true });
   },
   // Send a manual WhatsApp message from the dashboard
-  sendWhatsAppMessage(brandId, to, text) {
+  sendWhatsAppMessage(brandId, to, text, requestId) {
     return request('/api/whatsapp/send', {
       method: 'POST',
       requiresAuth: true,
-      body: JSON.stringify({ brandId, to, text })
+      body: JSON.stringify({ brandId, to, text, requestId })
     });
   },
   getBrands() {

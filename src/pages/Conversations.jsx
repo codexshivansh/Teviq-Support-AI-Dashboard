@@ -199,6 +199,8 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const [sendError, setSendError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const sendRevision = useRef(0);
+  const replyAttempt = useRef(null);
+  const replyInFlight = useRef(false);
 
   useEffect(() => {
     if (!canManageConversations || !brandId) return;
@@ -275,21 +277,32 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
 
   async function handleSendReply() {
     const textToSend = replyText.trim();
-    if (!selected || !textToSend || sending) return;
+    if (!selected || !textToSend || replyInFlight.current) return;
+    const key = JSON.stringify([selected.id, textToSend]);
+    const requestId = replyAttempt.current?.key === key
+      ? replyAttempt.current.requestId : crypto.randomUUID();
+    replyAttempt.current = { key, requestId };
+    replyInFlight.current = true;
 
     setSending(true);
     sendRevision.current += 1;
     setSendError("");
     try {
+      let result;
       if (selected.channel === "whatsapp") {
-        await api.sendWhatsAppMessage(brandId, selected.customerId, textToSend);
+        result = await api.sendWhatsAppMessage(brandId, selected.customerId, textToSend, requestId);
       } else if (selected.channel === "instagram") {
-        await api.sendInstagramMessage(brandId, selected.customerId, textToSend);
+        result = await api.sendInstagramMessage(brandId, selected.customerId, textToSend, requestId);
       } else {
         return;
       }
-      const sentAt = new Date().toISOString();
+      replyAttempt.current = null;
       setReplyText("");
+      if (result?.replayed) {
+        setAssignmentRevision((revision) => revision + 1);
+        return;
+      }
+      const sentAt = new Date().toISOString();
       setAllConversations((previous) =>
         previous.map((conversation) =>
           conversation.id === selected.id
@@ -306,6 +319,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       setSendError(err.message || "Failed to send message.");
     } finally {
       sendRevision.current += 1;
+      replyInFlight.current = false;
       setSending(false);
     }
   }
