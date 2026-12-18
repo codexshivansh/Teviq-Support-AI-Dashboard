@@ -6,6 +6,7 @@ import { api } from "../services/api";
 import { formatPhone, getInitials } from "../lib/formatPhone";
 import { startConversationPolling } from "../services/conversationPolling";
 import { ChannelReviewQueue } from '../components/ChannelReviewQueue';
+import { ConversationAssignmentControl } from '../components/ConversationAssignmentControl';
 import { ConversationHandoffControl } from '../components/ConversationHandoffControl';
 import { getDeliveryStatusLabel } from '../lib/deliveryStatus';
 
@@ -184,6 +185,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const [search, setSearch] = useState("");
   const [channelTab, setChannelTab] = useState("all");
   const [scope, setScope] = useState("all");
+  const [assignmentRevision, setAssignmentRevision] = useState(0);
   const teamInbox = Boolean(workspaceRole);
   const canManageConversations = ["owner", "admin", "manager"].includes(workspaceRole);
   const activeScope = workspaceRole === "agent" ? "mine" : scope;
@@ -227,7 +229,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       } : undefined,
       onInitialComplete: () => setLoading(false)
     });
-  }, [brandId, channelTab, teamInbox, activeScope]);
+  }, [brandId, channelTab, teamInbox, activeScope, assignmentRevision]);
 
   const conversations = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -451,6 +453,11 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
                     {selected.channel === "whatsapp" && selected.status === "escalated" ? <StatusPill status="escalated" /> : null}
                     {selected.channel !== "instagram" && selected.customerId && customerLabel(selected) !== formatPhone(selected.customerId) ? <span className="truncate text-[11px] text-slate-400">{formatPhone(selected.customerId)}</span> : null}
                   </div>
+                  {teamInbox && canManageConversations && <ConversationAssignmentControl
+                    brandId={brandId} channel={selected.channel} customerId={selected.customerId}
+                    assignedUserId={selected.assignedUserId}
+                    onAssigned={() => setAssignmentRevision(revision => revision + 1)}
+                  />}
                   {(!teamInbox || canManageConversations) && <ConversationHandoffControl key={`${brandId}:${selected.channel}:${selected.customerId}`} brandId={brandId} channel={selected.channel} customerId={selected.customerId} refreshKey={sendRevision.current} />}
                 </div>
 

@@ -451,6 +451,15 @@ export const api = {
   getAnalytics(brandId, days = 30) {
     return request(`/api/analytics/${brandId}?days=${days}`, { requiresAuth: true });
   },
+  getConversationAssignees(brandId, signal) {
+    return request(`/api/conversations/${encodeURIComponent(brandId)}/assignees`, { requiresAuth: true, signal });
+  },
+  assignConversation(brandId, channel, customerId, assigneeId) {
+    const path = [brandId, channel, customerId].map(encodeURIComponent).join("/");
+    return request(`/api/conversations/${path}/assignment`, {
+      requiresAuth: true, method: "PUT", body: JSON.stringify({ assigneeId })
+    });
+  },
   getWorkspaceTeamConversations(brandId, channel, scope) {
     const params = new URLSearchParams({ scope });
     if (channel !== "all") params.set("channel", channel);
