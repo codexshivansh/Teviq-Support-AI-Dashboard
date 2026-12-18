@@ -59,6 +59,10 @@ export function WorkspaceTeamPanel({ brandId }) {
   const [invites, setInvites] = useState([]);
   const [audit, setAudit] = useState([]);
   const [email, setEmail] = useState("");
+  const [emailTestRecipient, setEmailTestRecipient] = useState("");
+  const [emailDelivery, setEmailDelivery] = useState(false);
+  const canEmail = Boolean(emailTestRecipient) && email.trim().toLowerCase() === emailTestRecipient;
+  const sendByEmail = canEmail && emailDelivery;
   const [role, setRole] = useState("agent");
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -79,6 +83,7 @@ export function WorkspaceTeamPanel({ brandId }) {
       if (controller.signal.aborted) return;
       setRoster(members);
       setInvites(invitations.invitations);
+      setEmailTestRecipient(invitations.emailTestRecipient || "");
       setAudit(activity.events);
     }).catch((failure) => {
       if (controller.signal.aborted) return;
@@ -98,7 +103,7 @@ export function WorkspaceTeamPanel({ brandId }) {
     try {
       const result = await action();
       if (result?.token) setToken(result.token);
-      setNotice(success);
+      setNotice(result?.delivery === "queued" ? "Test invitation email queued." : success);
       setRevision(value => value + 1);
     } catch (failure) {
       setError(messages[failure.data?.error] || "This change could not be completed.");
@@ -137,7 +142,8 @@ export function WorkspaceTeamPanel({ brandId }) {
         <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
           event.preventDefault();
           void mutate(async () => {
-            const result = await api.createWorkspaceInvitation(brandId, email, role);
+            const result = await api.createWorkspaceInvitation(brandId, email, role, sendByEmail ? "email" : "manual");
+            setEmailDelivery(false);
             setEmail("");
             return result;
           }, "Invitation created.");
@@ -153,6 +159,10 @@ export function WorkspaceTeamPanel({ brandId }) {
               {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          {canEmail && <label className="flex items-center gap-2 py-2 text-sm text-ink">
+            <input type="checkbox" checked={sendByEmail} onChange={event => setEmailDelivery(event.target.checked)} disabled={busy || loading} />
+            Send test email
+          </label>}
           <Button type="submit" disabled={busy || loading || !seatLimit}>Create invitation</Button>
         </form>
 
@@ -218,17 +228,26 @@ export function WorkspaceTeamPanel({ brandId }) {
         />}
 
         <section className="space-y-3">
-          <h3 className="text-sm font-bold text-ink">Pending invitations</h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-ink">Pending invitations</h3>
+            {emailTestRecipient && <Button variant="secondary" disabled={busy || loading}
+              onClick={() => setRevision(value => value + 1)}>Refresh delivery status</Button>}
+          </div>
           {!invites.length && <p className="text-sm text-muted">No pending invitations.</p>}
           {invites.map(invite => (
             <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
               <div className="min-w-0">
                 <p className="break-all text-sm font-semibold text-ink">{invite.email}</p>
                 <p className="text-sm text-muted">{roles[invite.role]} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
+                {invite.emailDelivery && <p className="text-xs text-muted">{{
+                  queued: "Test email queued", accepted: "Accepted by the email provider", needs_review: "Email delivery needs review"
+                }[invite.emailDelivery]}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button variant="secondary" disabled={busy || loading}
                   onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id), "New invitation code created.")}>Replace code</Button>
+                {emailTestRecipient && invite.email === emailTestRecipient && <Button variant="secondary" disabled={busy || loading}
+                  onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id, "email"), "Test email queued.")}>Resend test email</Button>}
                 <Button variant="danger" disabled={busy || loading}
                   onClick={() => void mutate(() => api.revokeWorkspaceInvitation(brandId, invite.id), "Invitation revoked.")}>Revoke</Button>
               </div>

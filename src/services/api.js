@@ -172,11 +172,11 @@ export const api = {
   workspaceMemberAudit(brandId, signal) {
     return workspaceTeamRequest(brandId, "member-audit", { signal });
   },
-  createWorkspaceInvitation(brandId, email, role) {
-    return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role } });
+  createWorkspaceInvitation(brandId, email, role, delivery = "manual") {
+    return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role, delivery } });
   },
-  resendWorkspaceInvitation(brandId, invitationId) {
-    return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}/resend`, { method: "POST" });
+  resendWorkspaceInvitation(brandId, invitationId, delivery = "manual") {
+    return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}/resend`, { method: "POST", payload: { delivery } });
   },
   revokeWorkspaceInvitation(brandId, invitationId) {
     return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
