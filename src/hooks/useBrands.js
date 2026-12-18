@@ -33,7 +33,7 @@ export function useBrands(enabled = true, { refreshMembership = false, accountId
       } catch (err) {
         if (!controller.signal.aborted) {
           if (teamMode) setBrands([]);
-          setError(err.message);
+          setError(err?.message || "Workspace directory could not be loaded.");
         }
       } finally {
         pending = false;

@@ -182,6 +182,9 @@ export default function App() {
       : assignedBrandId;
   const workspaceRole = teamMode ? brands.find(brand => brand.id === activeBrandId)?.role : undefined;
   const canManageBilling = !teamMode || workspaceRole === "owner";
+  const workspaceContextKey = teamMode
+    ? JSON.stringify([user?.id, activeBrandId, workspaceRole])
+    : "legacy";
   const handleBrandChange = canSelectWorkspace ? setBrandId : undefined;
 
   setAuthTokenGetter(auth.getAuthToken, {
@@ -281,10 +284,10 @@ export default function App() {
   }
 
   return (
-    <Layout workspaceMemberships={teamMode ? brands : undefined} canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
+    <Layout key={workspaceContextKey} workspaceMemberships={teamMode ? brands : undefined} canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
-          key={teamMode ? `${activeBrandId}:${activePage}` : activePage}
+          key={activePage}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -6 }}
