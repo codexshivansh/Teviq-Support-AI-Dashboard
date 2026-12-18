@@ -103,6 +103,10 @@ export const api = {
       method: accept ? "POST" : "DELETE", requiresAuth: true
     });
   },
+  platformTeamAudit(cursor, signal) {
+    const query = cursor ? `?${new URLSearchParams({ beforeAt: cursor.beforeAt, beforeId: cursor.beforeId })}` : "";
+    return request(`/api/platform-team/audit${query}`, { requiresAuth: true, signal });
+  },
   platformWorkspaceGrants(after, signal) {
     return platformTeamPage("workspace-scopes", after, signal);
   },

@@ -23,6 +23,77 @@ function errorText(error) {
   return "The platform team request could not be completed.";
 }
 
+const auditActions = {
+  "platform.member.updated": "Staff access updated",
+  "workspace.directory.read": "Workspace accessed in directory",
+  "workspace.scope.granted": "Workspace access granted",
+  "workspace.scope.revoked": "Workspace access revoked"
+};
+
+function PlatformAudit() {
+  const [request, setRequest] = useState({ cursor: null });
+  const [page, setPage] = useState(emptyPage);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.platformTeamAudit(request.cursor, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setPage(current => ({
+        items: request.cursor ? [...current.items, ...result.events] : result.events,
+        next: result.next
+      }));
+    }).catch(failure => {
+      if (controller.signal.aborted) return;
+      if (failure.status === 401 || failure.status === 403 || failure.status === 404) setPage(emptyPage);
+      setError(errorText(failure));
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [request]);
+
+  function load(cursor) {
+    setLoading(true);
+    setError("");
+    setRequest({ cursor });
+  }
+
+  return (
+    <Card className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-ink">Platform audit history</h2>
+        <Button variant="secondary" disabled={loading} onClick={() => load(null)}>Refresh audit history</Button>
+      </div>
+      {loading && <p role="status" className="text-sm text-muted">Loading audit events…</p>}
+      {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+      {!loading && !error && !page.items.length && <p className="text-sm text-muted">No audit events yet.</p>}
+      {page.items.length > 0 && <ul className="divide-y divide-line">
+        {page.items.map(event => <li key={event.eventId} className="grid gap-1 py-3">
+          <div className="flex flex-wrap justify-between gap-2">
+            <span className="font-medium text-ink">{auditActions[event.action] ?? event.action}</span>
+            <time dateTime={event.occurredAt} className="text-sm text-muted">
+              {new Date(event.occurredAt).toLocaleString()}
+            </time>
+          </div>
+          <p className="break-all text-sm text-muted">By {event.actorId}</p>
+          {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
+          {event.memberId && <>
+            <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>
+            <p className="text-sm text-muted">
+              {roleNames[event.previousRole]} ({event.previousStatus}) → {roleNames[event.newRole]} ({event.newStatus})
+            </p>
+          </>}
+        </li>)}
+      </ul>}
+      {page.next && <Button variant="secondary" disabled={loading} onClick={() => load(page.next)}>
+        Load older audit events
+      </Button>}
+    </Card>
+  );
+}
+
 function WorkspaceScopeControls({ members, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
   const [page, setPage] = useState(null);
@@ -343,6 +414,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         </ul>
         {members.next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
       </Card>}
+      {profile?.role === "platform_owner" && <PlatformAudit />}
     </main>
   );
 }
