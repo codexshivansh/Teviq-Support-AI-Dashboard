@@ -337,8 +337,8 @@ export const api = {
   checkWorkspaceKnowledgeAccess(brandId, signal) {
     return request(`/api/knowledge/${encodeURIComponent(brandId)}/access`, { requiresAuth: true, signal });
   },
-  getKnowledgeDocuments(brandId) {
-    return request(`/api/knowledge/${brandId}/documents`, { requiresAuth: true });
+  getKnowledgeDocuments(brandId, signal) {
+    return request(`/api/knowledge/${encodeURIComponent(brandId)}/documents`, { requiresAuth: true, signal });
   },
   getKnowledgeDocumentText(brandId, documentId) {
     return request(`/api/knowledge/${brandId}/documents/${documentId}`, { requiresAuth: true });
@@ -524,8 +524,8 @@ export const api = {
       method: "DELETE"
     });
   },
-  getAnalytics(brandId, days = 30) {
-    return request(`/api/analytics/${brandId}?days=${days}`, { requiresAuth: true });
+  getAnalytics(brandId, days = 30, signal) {
+    return request(`/api/analytics/${encodeURIComponent(brandId)}?days=${days}`, { requiresAuth: true, signal });
   },
   getConversationAssignees(brandId, signal) {
     return request(`/api/conversations/${encodeURIComponent(brandId)}/assignees`, { requiresAuth: true, signal });

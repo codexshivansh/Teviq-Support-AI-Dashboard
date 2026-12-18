@@ -208,54 +208,63 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const teamMode = Boolean(workspaceRole);
+
   useEffect(() => {
-    let active = true;
+    let request;
+    setData(null);
     setLoading(true);
     setError("");
-    api
-      .getAnalytics(brandId)
-      .then((result) => {
-        if (active) setData(result);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+
+    function refresh({ foreground = false } = {}) {
+      if (teamMode && document.visibilityState !== "visible") return;
+      if (!teamMode && request) return;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      if (foreground) setLoading(true);
+
+      api.getAnalytics(brandId, 30, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setData(result);
+        setError("");
+      }).catch(failure => {
+        if (controller.signal.aborted || (!foreground && !teamMode)) return;
+        if (teamMode) setData(null);
+        setError([401, 403].includes(failure.status)
+          ? "You do not have access to this workspace’s Analytics."
+          : failure.message);
+      }).finally(() => {
+        if (!controller.signal.aborted) {
+          request = null;
+          setLoading(false);
+        }
       });
-
-    return () => {
-      active = false;
-    };
-  }, [brandId]);
-
-  useEffect(() => {
-    let active = true;
-
-    function refreshAnalytics() {
-      api
-        .getAnalytics(brandId)
-        .then((result) => {
-          if (active) setData(result);
-        })
-        .catch(() => {
-          // Preserve the last successful analytics snapshot when a background
-          // refresh fails; initial-load errors are handled above.
-        });
     }
 
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") refreshAnalytics();
+      if (teamMode) {
+        request?.abort();
+        setLoading(true);
+      }
+      if (document.visibilityState === "visible") refresh({ foreground: teamMode });
     }
 
-    window.addEventListener("focus", refreshAnalytics);
+    function handleFocus() {
+      if (!teamMode) refresh();
+    }
+
+    refresh({ foreground: true });
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocus);
+    const timer = teamMode ? window.setInterval(refresh, 30000) : null;
     return () => {
-      active = false;
-      window.removeEventListener("focus", refreshAnalytics);
+      request?.abort();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
+      if (timer !== null) window.clearInterval(timer);
     };
-  }, [brandId]);
+  }, [brandId, teamMode]);
 
   const hasData = Boolean(data?.totalConversations > 0);
 
@@ -270,7 +279,7 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
       />
 
       <AiTrialPanel key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />
-      {workspaceTeamAvailable() && ["owner", "admin", "manager"].includes(workspaceRole) &&
+      {!loading && !error && data && workspaceTeamAvailable() && ["owner", "admin", "manager"].includes(workspaceRole) &&
         <WorkspaceTeamAnalytics key={brandId} brandId={brandId} />}
 
 

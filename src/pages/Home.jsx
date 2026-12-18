@@ -137,26 +137,65 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
   const [localSetup, setLocalSetup] = useState(() => getLocalSetupFlags(brandId));
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError("");
-    Promise.all([api.getKnowledgeDocuments(brandId), api.getAnalytics(brandId)])
-      .then(([knowledgeData, analyticsData]) => {
-        if (!active) return;
-        setKnowledge(knowledgeData);
-        setAnalytics(analyticsData);
-      })
-      .catch((err) => {
-        if (active) setError(err.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    let request;
 
+    async function refresh(includeKnowledge, foreground = includeKnowledge) {
+      if (teamMode && document.visibilityState !== "visible") return;
+      if (!teamMode && request) return;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      if (foreground) {
+        setLoading(true);
+        setError("");
+      }
+
+      const readings = [api.getAnalytics(brandId, 30, controller.signal)];
+      if (includeKnowledge) readings.push(api.getKnowledgeDocuments(brandId, controller.signal));
+      const [analyticsReading, knowledgeReading] = await Promise.allSettled(readings);
+      if (controller.signal.aborted) return;
+
+      if (analyticsReading.status === "fulfilled") setAnalytics(analyticsReading.value);
+      else if (teamMode) setAnalytics(null);
+      if (knowledgeReading?.status === "fulfilled") setKnowledge(knowledgeReading.value);
+      else if (teamMode && includeKnowledge) setKnowledge(null);
+
+      if (foreground) {
+        const unavailable = [analyticsReading, knowledgeReading].find(reading =>
+          reading?.status === "rejected" && (!teamMode || ![401, 403].includes(reading.reason?.status))
+        );
+        if (unavailable) setError(unavailable.reason?.message || "Overview could not be loaded.");
+      }
+      setLoading(false);
+      request = null;
+    }
+
+    function handleVisibilityChange() {
+      if (teamMode) {
+        request?.abort();
+        setAnalytics(null);
+        setKnowledge(null);
+      }
+      if (document.visibilityState === "visible") void refresh(teamMode);
+    }
+
+    function handleFocus() {
+      if (!teamMode) void refresh(false);
+    }
+
+    setAnalytics(null);
+    setKnowledge(null);
+    void refresh(true);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocus);
+    const timer = teamMode ? window.setInterval(() => void refresh(true, false), 30000) : null;
     return () => {
-      active = false;
+      request?.abort();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
+      if (timer !== null) window.clearInterval(timer);
     };
-  }, [brandId]);
+  }, [brandId, teamMode]);
 
   useEffect(() => {
     let active = true;
@@ -178,35 +217,6 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
       if (active) setWhatsAppStatus({ error: true });
     });
     return () => { active = false; };
-  }, [brandId]);
-
-  useEffect(() => {
-    let active = true;
-
-    function refreshAnalytics() {
-      api
-        .getAnalytics(brandId)
-        .then((analyticsData) => {
-          if (active) setAnalytics(analyticsData);
-        })
-        .catch(() => {
-          // The initial page load owns the visible error state. A background
-          // refresh should keep the last known metrics instead of replacing
-          // the dashboard with a transient network error.
-        });
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === "visible") refreshAnalytics();
-    }
-
-    window.addEventListener("focus", refreshAnalytics);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", refreshAnalytics);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
   }, [brandId]);
 
   useEffect(() => {
