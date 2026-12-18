@@ -465,3 +465,32 @@ test('shows loading during the initial status read and recovery after a failed r
   assert.equal(state.statusReads,2);
   assert.equal(state.creates,0);
 });
+
+
+test('an operator sees an unresolved Auto Top-up checkout and the warning clears on refresh', async t => {
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  t.after(() => page.close());
+  let scans = 0;
+  await page.route('https://wallet-api.test/api/admin/billing/**', async route => {
+    const request = route.request();
+    const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'authorization'};
+    if (request.method() === 'OPTIONS') return route.fulfill({status:204,headers});
+    assert.equal(request.method(),'GET');
+    assert.equal(request.headers().authorization,'Bearer qa-only-browser-fixture');
+    const issuesRequest = new URL(request.url()).pathname.endsWith('/billing/issues');
+    const reviews = issuesRequest && ++scans === 1 ? [{
+      brandId:'wallet-qa',providerOrderId:'order_ExpiredCheckout',
+      checkoutExpiredAt:'2026-12-17T00:00:00Z',mandateExpiresAt:'2027-03-17T00:00:00Z'
+    }] : [];
+    return route.fulfill({headers,json:{issues:[],reviews:[],scanned:0,truncated:false,
+      ...(issuesRequest && {walletMandateClosures:{reviews,truncated:false}})}});
+  });
+  await page.goto(url+'?manual-refund');
+  const closure = page.getByRole('region',{name:'Auto Top-up checkout closure'});
+  await closure.getByText('Razorpay order order_ExpiredCheckout').waitFor();
+  assert.equal(await page.getByText('No current billing exceptions in this scan.').count(),0);
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.getByText('No current billing exceptions in this scan.').waitFor();
+  assert.equal(await closure.count(),0);
+  assert.equal(scans,2);
+});

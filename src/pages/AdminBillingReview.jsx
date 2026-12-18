@@ -292,7 +292,7 @@ function WalletRechargeReview({ issue, onRecovered }) {
 
 export function AdminBillingReview({ isTeviqAdmin }) {
   const testBillingEnabled = billingTestAvailable();
-  const [state, setState] = useState({ loading: true, issues: [], scanned: 0, truncated: false, error: '' });
+  const [state, setState] = useState({ loading: true, issues: [], walletMandateClosures: null, scanned: 0, truncated: false, error: '' });
   const [walletState, setWalletState] = useState({ loading: true, issues: [], truncated: false, error: '' });
   const [upgradeState, setUpgradeState] = useState({ loading: true, issues: [], truncated: false, error: false });
   const [reference, setReference] = useState('');
@@ -304,7 +304,10 @@ export function AdminBillingReview({ isTeviqAdmin }) {
     const [billing, wallet, upgrades] = await Promise.allSettled([
       api.adminBillingIssues(), api.adminWalletRechargeIssues(), api.adminUpgradeReviews()
     ]);
-    if (billing.status === 'fulfilled') setState({ loading: false, issues: billing.value.issues || [], scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
+    if (billing.status === 'fulfilled') {
+      setState({ loading: false, issues: billing.value.issues || [], walletMandateClosures: billing.value.walletMandateClosures || null,
+        scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
+    }
     else setState(current => ({ ...current, loading: false, error: billing.reason?.message || 'Request failed' }));
     if (wallet.status === 'fulfilled') setWalletState({ loading: false, issues: wallet.value.issues || [], truncated: Boolean(wallet.value.truncated), error: '' });
     else setWalletState(current => ({ ...current, loading: false, error: wallet.reason?.message || 'Request failed' }));
@@ -347,8 +350,8 @@ export function AdminBillingReview({ isTeviqAdmin }) {
     </div>
     {state.error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Could not load billing issues: {state.error}</p> : null}
     {state.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Scan reached its 200-subscription limit. This queue is incomplete; use the operator runbook before making a launch decision.</p> : null}
-    {!state.loading && !state.error ? <p role="status" className="text-sm text-muted">{state.issues.length} issues across {state.scanned} scanned subscriptions.</p> : null}
-    {!state.loading && !state.error && !state.truncated && state.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No current billing exceptions in this scan.</p> : null}
+    {!state.loading && !state.error ? <p role="status" className="text-sm text-muted">{state.issues.length} subscription issues across {state.scanned} scanned subscriptions.</p> : null}
+    {!state.loading && !state.error && !state.truncated && state.issues.length === 0 && !state.walletMandateClosures?.reviews.length ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No current billing exceptions in this scan.</p> : null}
     <div className="space-y-3">
       {state.issues.map(issue => <article key={`${issue.subscriptionId}:${issue.reason}`} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,6 +366,20 @@ export function AdminBillingReview({ isTeviqAdmin }) {
         <IssueActions issue={issue} />
       </article>)}
     </div>
+    {!state.loading && !state.error && state.walletMandateClosures?.reviews.length > 0 &&
+      <section className="space-y-3 border-t border-line pt-6" aria-labelledby="mandate-checkout-heading">
+        <h2 id="mandate-checkout-heading" className="text-xl font-semibold text-ink">Auto Top-up checkout closure</h2>
+        <p className="text-sm text-muted">These expired checkouts still need provider confirmation before the workspace can set up a replacement.</p>
+        {state.walletMandateClosures.truncated && <p role="alert" className="text-sm text-muted">Showing the first 50 unresolved checkouts.</p>}
+        {state.walletMandateClosures.reviews.map(review =>
+          <article key={review.providerOrderId} className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">
+            <p className="font-semibold">{review.brandId} · Closure unconfirmed</p>
+            <p className="mt-2 break-all text-xs text-muted">Razorpay order {review.providerOrderId}</p>
+            <p className="mt-1 text-xs text-muted">Checkout expired {dateLabel(review.checkoutExpiredAt)} IST</p>
+            <p className="mt-1 text-xs text-muted">Mandate window ends {dateLabel(review.mandateExpiresAt)} IST</p>
+          </article>
+        )}
+      </section>}
     <section className="space-y-3 border-t border-line pt-6" aria-labelledby="upgrade-review-heading">
       <h2 id="upgrade-review-heading" className="text-xl font-semibold text-ink">Plan upgrade review</h2>
       {upgradeState.loading && <p role="status" className="text-sm text-muted">Checking plan upgrades…</p>}
