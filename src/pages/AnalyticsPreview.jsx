@@ -21,6 +21,8 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { Card, MetricCard } from "../components/Card";
 import { LoadingState, ErrorState, EmptyState } from "../components/States";
+import { WorkspaceTeamAnalytics } from "../components/WorkspaceTeamAnalytics";
+import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 
 function EmptyMetricValue() {
@@ -201,7 +203,7 @@ function AiTrialPanel({ brandId, isTeviqAdmin }) {
   );
 }
 
-export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin }) {
+export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspaceRole }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -268,6 +270,9 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin }) {
       />
 
       <AiTrialPanel key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />
+      {workspaceTeamAvailable() && ["owner", "admin", "manager"].includes(workspaceRole) &&
+        <WorkspaceTeamAnalytics key={brandId} brandId={brandId} />}
+
 
       {loading ? <LoadingState label="Loading analytics" /> : null}
       {error && !loading ? <ErrorState message={error} /> : null}

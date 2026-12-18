@@ -154,6 +154,10 @@ export const api = {
       method: "PATCH", requiresAuth: true, body: JSON.stringify(changes)
     });
   },
+  workspaceTeamAnalytics(brandId, after, signal) {
+    const query = after ? `?after=${encodeURIComponent(after)}` : "";
+    return workspaceTeamRequest(brandId, `activity-analytics${query}`, { signal });
+  },
   workspaceTeamActivity(signal) {
     return request("/api/workspace-team/activity", { requiresAuth: true, signal });
   },
