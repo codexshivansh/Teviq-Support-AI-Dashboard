@@ -246,13 +246,14 @@ export default function App() {
 
   if (platformInvitationPage) {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
-      <WorkspaceInvitation platform onSignOut={() => auth.signOut({ redirectUrl: platformInvitationPath })} />
+      <WorkspaceInvitation key={user?.id} platform onSignOut={() => auth.signOut({ redirectUrl: platformInvitationPath })} />
     </Suspense>;
   }
 
   if (platformPage) {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
       <PlatformTeam
+        key={user?.id}
         onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })}
         billingReview={platformBillingPage ? <AdminBillingReview isTeviqAdmin /> : null}
       />
@@ -260,12 +261,12 @@ export default function App() {
   }
 
   if (activityPage) {
-    return <Suspense fallback={<WorkspaceLoading fullScreen />}><WorkspaceActivity /></Suspense>;
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}><WorkspaceActivity key={user?.id} /></Suspense>;
   }
 
   if (invitationPage) {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
-      <WorkspaceInvitation onSignOut={() => auth.signOut({ redirectUrl: workspaceInvitationPath })} />
+      <WorkspaceInvitation key={user?.id} onSignOut={() => auth.signOut({ redirectUrl: workspaceInvitationPath })} />
     </Suspense>;
   }
 
