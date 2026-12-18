@@ -184,6 +184,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const [intent, setIntent] = useState("all");
   const [search, setSearch] = useState("");
   const [channelTab, setChannelTab] = useState("all");
+  const [teamAssignees, setTeamAssignees] = useState([]);
   const [scope, setScope] = useState("all");
   const [assignmentRevision, setAssignmentRevision] = useState(0);
   const teamInbox = Boolean(workspaceRole);
@@ -198,6 +199,20 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const [sendError, setSendError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const sendRevision = useRef(0);
+
+  useEffect(() => {
+    if (!canManageConversations || !brandId) return;
+    const controller = new AbortController();
+    api.getConversationAssignees(brandId, controller.signal).then(({ assignees }) => {
+      if (!controller.signal.aborted) setTeamAssignees(assignees);
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setTeamAssignees([]);
+        setScope((current) => current.startsWith("member:") ? "all" : current);
+      }
+    });
+    return () => controller.abort();
+  }, [brandId, canManageConversations]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 60 * 1000);
@@ -316,6 +331,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
           <option value="all">All conversations</option>
           <option value="mine">Assigned to me</option>
           <option value="unassigned">Unassigned</option>
+          {teamAssignees.map(({ userId }) => <option key={userId} value={`member:${userId}`}>{userId}</option>)}
         </select>
       </label>}
       {!teamInbox && <ChannelReviewQueue key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />}
