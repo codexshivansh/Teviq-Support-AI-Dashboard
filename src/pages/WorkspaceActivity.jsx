@@ -8,6 +8,10 @@ const permissionLabel = { "knowledge.read": "Knowledge", "analytics.read": "Anal
 
 function summary(event) {
   switch (event.kind) {
+    case "invitation_created": return `You created an invitation for ${roleLabel[event.role] || "a team member"}.`;
+    case "invitation_revoked": return "An invitation you issued was revoked.";
+    case "invitation_expired": return "An invitation you issued expired.";
+    case "invitee_joined": return `Your invitation was accepted by a new ${roleLabel[event.role] || "team member"}.`;
     case "invitation_accepted": return `You joined as ${roleLabel[event.role] || "a team member"}.`;
     case "role_changed": return `Your role changed to ${roleLabel[event.role] || "a team member"}.`;
     case "seat_limit_changed": return "Your membership was suspended after the workspace plan changed.";
