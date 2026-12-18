@@ -454,9 +454,16 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
                     {selected.channel !== "instagram" && selected.customerId && customerLabel(selected) !== formatPhone(selected.customerId) ? <span className="truncate text-[11px] text-slate-400">{formatPhone(selected.customerId)}</span> : null}
                   </div>
                   {teamInbox && canManageConversations && <ConversationAssignmentControl
+                    key={`${brandId}:${selected.channel}:${selected.customerId}`}
                     brandId={brandId} channel={selected.channel} customerId={selected.customerId}
                     assignedUserId={selected.assignedUserId}
-                    onAssigned={() => setAssignmentRevision(revision => revision + 1)}
+                    onAssigned={(assignedUserId) => {
+                      sendRevision.current += 1;
+                      setAllConversations((items) => items.map((item) =>
+                        item.id === selected.id ? { ...item, assignedUserId } : item
+                      ));
+                      setAssignmentRevision((revision) => revision + 1);
+                    }}
                   />}
                   {(!teamInbox || canManageConversations) && <ConversationHandoffControl key={`${brandId}:${selected.channel}:${selected.customerId}`} brandId={brandId} channel={selected.channel} customerId={selected.customerId} refreshKey={sendRevision.current} />}
                 </div>

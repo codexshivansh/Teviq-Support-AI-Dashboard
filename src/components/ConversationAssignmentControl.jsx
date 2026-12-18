@@ -33,7 +33,7 @@ export function ConversationAssignmentControl({ brandId, channel, customerId, as
     setError("");
     try {
       await api.assignConversation(brandId, channel, customerId, assigneeId || null);
-      onAssigned();
+      onAssigned(assigneeId || null);
     } catch (failure) {
       setError(failure.status === 403
         ? "Assignment is unavailable. Refresh the assignee list and try again."
