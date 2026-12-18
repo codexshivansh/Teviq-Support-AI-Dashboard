@@ -146,6 +146,9 @@ export const api = {
       method: "POST", requiresAuth: true, body: JSON.stringify({ token })
     });
   },
+  platformTeamMemberCounts(signal) {
+    return request("/api/platform-team/member-counts", { requiresAuth: true, signal });
+  },
   platformTeamMembers(after, signal, filters) {
     if (!filters) return platformTeamPage("members", after, signal);
     const query = new URLSearchParams(filters);

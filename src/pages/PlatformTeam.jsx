@@ -24,6 +24,42 @@ function errorText(error) {
   return "The platform team request could not be completed.";
 }
 
+function PlatformMemberCounts({ revision }) {
+  const [refresh, setRefresh] = useState(0);
+  const [state, setState] = useState({ loading: true });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ loading: true });
+    api.platformTeamMemberCounts(controller.signal).then(
+      counts => { if (!controller.signal.aborted) setState({ counts }); },
+      () => { if (!controller.signal.aborted) setState({ error: true }); }
+    );
+    return () => controller.abort();
+  }, [revision, refresh]);
+
+  return <section aria-label="Platform member counts" className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-ink">Directory totals</h3>
+      <Button variant="secondary" disabled={state.loading} onClick={() => setRefresh(value => value + 1)}>
+        Refresh counts
+      </Button>
+    </div>
+    <div aria-live="polite" aria-busy={Boolean(state.loading)}>
+      {state.loading && <p className="text-sm text-muted">Loading member counts…</p>}
+      {state.error && <p className="text-sm text-muted">Member counts are unavailable.</p>}
+      {state.counts && <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {Object.entries({ active: "Active", suspended: "Suspended", removed: "Removed" }).map(([key, label]) =>
+          <div key={key} className="rounded-xl border border-line px-3 py-2">
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="text-xl font-semibold tabular-nums text-ink">{state.counts[key]}</dd>
+          </div>
+        )}
+      </dl>}
+    </div>
+  </section>;
+}
+
 const auditActions = {
   "platform.member.updated": "Staff access updated",
   "platform.invitation.created": "Staff invitation created",
@@ -262,6 +298,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
   const [directory, setDirectory] = useState(emptyPage);
   const [members, setMembers] = useState(emptyPage);
   const [filteredMembers, setFilteredMembers] = useState(null);
+  const [countsRevision, setCountsRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -365,6 +402,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
           .filter(item => (!current.filters.role || item.role === current.filters.role) &&
             (!current.filters.status || item.status === current.filters.status))
       }));
+      setCountsRevision(value => value + 1);
       setNotice("Staff access updated.");
       setConfirmId(null);
     } catch (failure) {
@@ -491,6 +529,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         <WorkspaceScopeControls members={members.items} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
       {profile?.role === "platform_owner" && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Staff access</h2>
+        <PlatformMemberCounts revision={countsRevision} />
         <form className="flex flex-wrap items-end gap-3" onSubmit={filterMembers}>
           <label className="grid gap-1 text-sm text-muted">User ID starts with
             <input name="userPrefix" pattern="[A-Za-z0-9_\-]+" maxLength={200} disabled={busy}
