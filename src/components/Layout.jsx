@@ -87,7 +87,7 @@ function WorkspaceSelector({ brandId, onBrandChange, compact = false, workspaceM
   );
 }
 
-function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTeviqAdmin, canManageBilling, workspaceMemberships }) {
+function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTeviqAdmin, canManageBilling, canManageSettings, workspaceMemberships }) {
   const { isDemoSession } = useTeviqAuth();
 
   return (
@@ -117,6 +117,7 @@ function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTe
 
       <nav className="mt-6 space-y-1">
         {navItems.filter(item => (item.id !== 'billing' || (canManageBilling && billingTestAvailable())) &&
+          (item.id !== 'settings' || canManageSettings) &&
           (item.id !== 'team-activity' || workspaceTeamAvailable()) &&
           (!item.adminOnly || (isTeviqAdmin && billingTestAvailable()))).map((item) => {
           const Icon = item.icon;
@@ -331,7 +332,7 @@ function UserProfileControl({ compact = false }) {
   return <ProfileMenu avatar={avatar} name="Urban Demo" subtitle="Demo session" onSignOut={signOut} compact={compact} />;
 }
 
-export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, canManageBilling = true, workspaceMemberships, children }) {
+export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, canManageBilling = true, canManageSettings = true, workspaceMemberships, children }) {
   const [open, setOpen] = useState(false);
   const brand = getBrand(brandId);
   const isConversationsPage = activePage === "conversations";
@@ -346,6 +347,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
           onBrandChange={onBrandChange}
           isTeviqAdmin={isTeviqAdmin}
           canManageBilling={canManageBilling}
+          canManageSettings={canManageSettings}
           workspaceMemberships={workspaceMemberships}
         />
       </div>
@@ -366,6 +368,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
               onBrandChange={onBrandChange}
               isTeviqAdmin={isTeviqAdmin}
               canManageBilling={canManageBilling}
+              canManageSettings={canManageSettings}
               workspaceMemberships={workspaceMemberships}
             />
           </div>

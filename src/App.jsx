@@ -182,6 +182,7 @@ export default function App() {
       : assignedBrandId;
   const workspaceRole = teamMode ? brands.find(brand => brand.id === activeBrandId)?.role : undefined;
   const canManageBilling = !teamMode || workspaceRole === "owner";
+  const canManageSettings = !teamMode || ["owner", "admin"].includes(workspaceRole);
   const workspaceContextKey = teamMode
     ? JSON.stringify([user?.id, activeBrandId, workspaceRole])
     : "legacy";
@@ -284,7 +285,7 @@ export default function App() {
   }
 
   return (
-    <Layout key={workspaceContextKey} workspaceMemberships={teamMode ? brands : undefined} canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
+    <Layout canManageSettings={canManageSettings} key={workspaceContextKey} workspaceMemberships={teamMode ? brands : undefined} canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
           key={activePage}
@@ -299,6 +300,11 @@ export default function App() {
               <section className="rounded-2xl border border-line p-6">
                 <h1 className="text-xl font-semibold">Plans &amp; payment</h1>
                 <p className="mt-2 text-sm text-muted">The workspace owner manages billing.</p>
+              </section>
+            ) : activePage === "settings" && !canManageSettings ? (
+              <section className="rounded-2xl border border-line p-6">
+                <h1 className="text-xl font-semibold">Settings</h1>
+                <p className="mt-2 text-sm text-muted">Workspace owners and admins manage settings.</p>
               </section>
             ) : <Page workspaceRole={workspaceRole} brandId={activeBrandId} onBrandChange={handleBrandChange} onNavigate={navigate} isTeviqAdmin={isTeviqAdmin} />}
           </Suspense>
