@@ -147,7 +147,8 @@ function WorkspaceLoading({ fullScreen = false }) {
 
 export default function App() {
   const auth = useTeviqAuth();
-  const platformPage = platformTeamAvailable() && window.location.pathname === platformTeamPath;
+  const platformBillingPage = platformTeamAvailable() && window.location.pathname === pagePaths["admin-billing"];
+  const platformPage = platformTeamAvailable() && (window.location.pathname === platformTeamPath || platformBillingPage);
   const activityPage = workspaceTeamAvailable() && window.location.pathname === workspaceActivityPath;
   const { brands, loading: brandsLoading, error: brandsError } = useBrands(
     auth.isAuthenticated && !platformPage && !activityPage,
@@ -239,12 +240,15 @@ export default function App() {
   }
 
   if (!auth.isAuthenticated) {
-    return <LoginPage returnPath={platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
+    return <LoginPage returnPath={platformBillingPage ? pagePaths["admin-billing"] : platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
   }
 
   if (platformPage) {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
-      <PlatformTeam onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })} />
+      <PlatformTeam
+        onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })}
+        billingReview={platformBillingPage ? <AdminBillingReview isTeviqAdmin /> : null}
+      />
     </Suspense>;
   }
 

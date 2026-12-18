@@ -125,7 +125,8 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
   );
 }
 
-export function PlatformTeam({ onSignOut }) {
+export function PlatformTeam({ onSignOut, billingReview }) {
+  const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
   const [members, setMembers] = useState(emptyPage);
@@ -146,6 +147,10 @@ export function PlatformTeam({ onSignOut }) {
       setError("");
       try {
         const current = await api.platformTeamProfile(controller.signal);
+        if (billingPage) {
+          if (!controller.signal.aborted) setProfile(current);
+          return;
+        }
         const [workspaces, staff, existingTransfers] = await Promise.all([
           api.platformTeamWorkspaces(null, controller.signal),
           current.role === "platform_owner" ? api.platformTeamMembers(null, controller.signal) : null,
@@ -164,7 +169,7 @@ export function PlatformTeam({ onSignOut }) {
     }
     void load();
     return () => controller.abort();
-  }, [revision]);
+  }, [billingPage, revision]);
 
   async function more(kind) {
     setBusy(true);
@@ -225,6 +230,20 @@ export function PlatformTeam({ onSignOut }) {
     }
   }
 
+  if (billingPage) {
+    return (
+      <main className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <a href="/platform/team" className="text-sm font-semibold text-ink underline">Platform team</a>
+          <Button variant="secondary" onClick={onSignOut}>Sign out</Button>
+        </header>
+        {loading && <p role="status">Checking platform access…</p>}
+        {error && <p role="alert">{error}</p>}
+        {profile && (profile.role === "platform_owner" ? billingReview : <p role="alert">Platform owner access is required.</p>)}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -232,7 +251,11 @@ export function PlatformTeam({ onSignOut }) {
           <h1 className="text-2xl font-bold text-ink">Platform team</h1>
           {profile && <p className="text-sm text-muted">{roleNames[profile.role]}</p>}
         </div>
-        <Button variant="secondary" onClick={onSignOut}>Sign out</Button>
+        <div className="flex items-center gap-3">
+          {profile?.role === "platform_owner" &&
+            <a href="/admin/billing-review" className="text-sm font-semibold text-ink underline">Billing review</a>}
+          <Button variant="secondary" onClick={onSignOut}>Sign out</Button>
+        </div>
       </header>
       {loading && <p role="status" className="text-sm text-muted">Checking platform access…</p>}
       {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
