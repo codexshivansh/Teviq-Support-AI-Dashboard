@@ -39,8 +39,11 @@ const navItems = [
   { id: "team-activity", label: "Team activity", icon: Monitor }
 ];
 
-function WorkspaceSelector({ brandId, onBrandChange, compact = false }) {
-  const { brands, loading, error } = useBrands();
+function WorkspaceSelector({ brandId, onBrandChange, compact = false, workspaceMemberships }) {
+  const directory = useBrands(!workspaceMemberships);
+  const { brands, loading, error } = workspaceMemberships
+    ? { brands: workspaceMemberships, loading: false, error: "" }
+    : directory;
   const brand = getBrand(brandId, brands);
   const canSwitchBrands = typeof onBrandChange === "function";
 
@@ -84,7 +87,7 @@ function WorkspaceSelector({ brandId, onBrandChange, compact = false }) {
   );
 }
 
-function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTeviqAdmin, canManageBilling }) {
+function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTeviqAdmin, canManageBilling, workspaceMemberships }) {
   const { isDemoSession } = useTeviqAuth();
 
   return (
@@ -109,7 +112,7 @@ function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTe
       </div>
 
       <div className="mt-6">
-        <WorkspaceSelector brandId={brandId} onBrandChange={onBrandChange} />
+        <WorkspaceSelector brandId={brandId} onBrandChange={onBrandChange} workspaceMemberships={workspaceMemberships} />
       </div>
 
       <nav className="mt-6 space-y-1">
@@ -328,7 +331,7 @@ function UserProfileControl({ compact = false }) {
   return <ProfileMenu avatar={avatar} name="Urban Demo" subtitle="Demo session" onSignOut={signOut} compact={compact} />;
 }
 
-export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, canManageBilling = true, children }) {
+export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, canManageBilling = true, workspaceMemberships, children }) {
   const [open, setOpen] = useState(false);
   const brand = getBrand(brandId);
   const isConversationsPage = activePage === "conversations";
@@ -343,6 +346,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
           onBrandChange={onBrandChange}
           isTeviqAdmin={isTeviqAdmin}
           canManageBilling={canManageBilling}
+          workspaceMemberships={workspaceMemberships}
         />
       </div>
 
@@ -362,6 +366,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
               onBrandChange={onBrandChange}
               isTeviqAdmin={isTeviqAdmin}
               canManageBilling={canManageBilling}
+              workspaceMemberships={workspaceMemberships}
             />
           </div>
         </div>

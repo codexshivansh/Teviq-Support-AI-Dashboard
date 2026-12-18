@@ -149,7 +149,10 @@ export default function App() {
   const auth = useTeviqAuth();
   const platformPage = platformTeamAvailable() && window.location.pathname === platformTeamPath;
   const activityPage = workspaceTeamAvailable() && window.location.pathname === workspaceActivityPath;
-  const { brands, loading: brandsLoading, error: brandsError } = useBrands(auth.isAuthenticated && !platformPage && !activityPage);
+  const { brands, loading: brandsLoading, error: brandsError } = useBrands(
+    auth.isAuthenticated && !platformPage && !activityPage,
+    { refreshMembership: true, accountId: auth.user?.id }
+  );
   const [activePage, setActivePage] = useState(() => pageFromPath(window.location.pathname));
   const [brandId, setBrandId] = useState(getInitialBrandId);
   const [onboardingCompleteOverride, setOnboardingCompleteOverride] = useState(false);
@@ -278,7 +281,7 @@ export default function App() {
   }
 
   return (
-    <Layout canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
+    <Layout workspaceMemberships={teamMode ? brands : undefined} canManageBilling={canManageBilling} activePage={activePage} onNavigate={navigate} brandId={activeBrandId} onBrandChange={handleBrandChange} isTeviqAdmin={isTeviqAdmin}>
       <AnimatePresence mode="wait">
         <motion.div
           key={teamMode ? `${activeBrandId}:${activePage}` : activePage}
