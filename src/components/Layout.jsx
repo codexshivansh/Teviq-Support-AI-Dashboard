@@ -91,7 +91,7 @@ function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTe
   const { isDemoSession } = useTeviqAuth();
 
   return (
-    <aside className="flex h-full w-72 flex-col border-r border-white/70 bg-white/72 px-4 py-5 shadow-soft backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/90 lg:w-76">
+    <aside className="flex h-full w-72 flex-col overflow-y-auto overscroll-contain border-r border-white/70 bg-white/72 px-4 py-5 shadow-soft backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/90 lg:w-76">
       <div className="flex items-center justify-between gap-3 px-2">
         <div className="flex items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-2xl bg-slate-950 text-white shadow-card">
@@ -334,7 +334,7 @@ function UserProfileControl({ compact = false }) {
 
 export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviqAdmin = false, canManageBilling = true, canManageSettings = true, workspaceMemberships, children }) {
   const [open, setOpen] = useState(false);
-  const brand = getBrand(brandId);
+  const brand = getBrand(brandId, workspaceMemberships);
   const isConversationsPage = activePage === "conversations";
 
   return (
