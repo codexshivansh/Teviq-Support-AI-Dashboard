@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { workspaceInvitationPath } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 import { Button } from "./Button";
@@ -73,6 +73,8 @@ export function WorkspaceTeamPanel({ brandId }) {
   const [notice, setNotice] = useState("");
   const [token, setToken] = useState("");
   const [revision, setRevision] = useState(0);
+  const [removingMemberId, setRemovingMemberId] = useState(null);
+  const removeTrigger = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -194,7 +196,26 @@ export function WorkspaceTeamPanel({ brandId }) {
                     member.status === "active" ? "suspended" : "active"), "Member access updated.")}>
                   {member.status === "active" ? "Suspend" : "Reactivate"}
                 </Button>
+                <Button variant="danger" disabled={busy || loading} aria-expanded={removingMemberId === member.userId}
+                  onClick={event => {
+                    removeTrigger.current = event.currentTarget;
+                    setRemovingMemberId(member.userId);
+                  }}>Remove</Button>
               </div>
+              {removingMemberId === member.userId && <fieldset className="w-full space-y-3 border-t border-line pt-3">
+                <legend className="font-semibold text-ink">Remove member access?</legend>
+                <p className="text-sm text-muted">Removal ends this membership and clears its conversation assignments. Conversation history stays in the workspace. Use Suspend if you may need to reactivate the membership.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={busy || loading} autoFocus onClick={() => {
+                    setRemovingMemberId(null);
+                    removeTrigger.current?.focus();
+                  }}>Keep member</Button>
+                  <Button variant="danger" disabled={busy || loading} onClick={() => void mutate(async () => {
+                    await api.updateWorkspaceMember(brandId, member.userId, "status", "removed");
+                    setRemovingMemberId(null);
+                  }, "Member removed.")}>Confirm removal</Button>
+                </div>
+              </fieldset>}
               {(canSetOverrides || Object.keys(member.permissionOverrides || {}).length > 0) &&
                 <div className="flex w-full flex-wrap gap-3 border-t border-line pt-3">
                   {Object.entries(permissions).map(([permission, label]) => {
