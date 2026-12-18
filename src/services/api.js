@@ -334,6 +334,9 @@ export const api = {
       body: JSON.stringify(payload)
     });
   },
+  checkWorkspaceKnowledgeAccess(brandId, signal) {
+    return request(`/api/knowledge/${encodeURIComponent(brandId)}/access`, { requiresAuth: true, signal });
+  },
   getKnowledgeDocuments(brandId) {
     return request(`/api/knowledge/${brandId}/documents`, { requiresAuth: true });
   },

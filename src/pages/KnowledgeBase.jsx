@@ -481,7 +481,71 @@ function ProductsTab() {
   );
 }
 
-export function KnowledgeBase({ brandId, onBrandChange, workspaceRole }) {
+export function KnowledgeBase(props) {
+  if (!props.workspaceRole) return <KnowledgeContent {...props} />;
+  return <WorkspaceKnowledge key={props.brandId} {...props} />;
+}
+
+function WorkspaceKnowledge(props) {
+  const { brandId } = props;
+  const [granted, setGranted] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let request;
+
+    function recheck() {
+      if (document.visibilityState !== "visible") return;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      api.checkWorkspaceKnowledgeAccess(brandId, controller.signal).then(() => {
+        if (controller.signal.aborted) return;
+        setGranted(true);
+        setError("");
+        setChecking(false);
+      }).catch(failure => {
+        if (controller.signal.aborted) return;
+        setGranted(false);
+        setError([401, 403].includes(failure.status)
+          ? "You do not have access to this workspace’s Knowledge."
+          : "Knowledge access could not be checked.");
+        setChecking(false);
+      });
+    }
+
+    function handleVisibilityChange() {
+      request?.abort();
+      setChecking(true);
+      recheck();
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const timer = window.setInterval(recheck, 30000);
+    recheck();
+    return () => {
+      request?.abort();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.clearInterval(timer);
+    };
+  }, [brandId, retry]);
+
+  return <>
+    {checking && <LoadingState label="Checking Knowledge access" />}
+    {!checking && error && <>
+      <ErrorState message={error} />
+      <Button variant="secondary" onClick={() => {
+        setChecking(true);
+        setRetry(value => value + 1);
+      }}>Check access again</Button>
+    </>}
+    {granted && <div hidden={checking}><KnowledgeContent {...props} /></div>}
+  </>;
+}
+
+function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
   const canWrite = !workspaceRole || workspaceRole === "owner" || workspaceRole === "admin";
   const [activeTab, setActiveTab] = useState("documents");
   const [documents, setDocuments] = useState([]);

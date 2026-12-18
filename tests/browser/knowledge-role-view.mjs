@@ -11,13 +11,20 @@ test("Knowledge readers can view documents, policies and FAQs without write cont
   t.after(() => browser.close());
   const page = await browser.newPage();
   let writes = 0;
-  await page.route("**/api/knowledge/fixture/**", route => {
+  let denied = false;
+  const releaseDenied = Promise.withResolvers();
+  await page.route("**/api/knowledge/fixture/**", async route => {
     const request = route.request();
     if (request.method() !== "GET") {
       writes++;
       return route.fulfill({ status: 403, json: {} });
     }
     const path = new URL(request.url()).pathname;
+    if (path.endsWith("/access")) {
+      if (!denied) return route.fulfill({ status: 204 });
+      await releaseDenied.promise;
+      return route.fulfill({ status: 403, json: {} });
+    }
     if (path.endsWith("/documents")) return route.fulfill({ json: { documents: [{
       documentId: "document", title: "Fixture document", filename: "fixture.txt", extension: "txt"
     }] } });
@@ -54,5 +61,23 @@ test("Knowledge readers can view documents, policies and FAQs without write cont
   await page.getByRole("button", { name: "View / Edit" }).click();
   assert.equal(await page.locator("textarea").isEditable(), true);
   await page.getByRole("button", { name: "Save and update AI" }).waitFor();
+  denied = true;
+  await page.evaluate(() => {
+    window.setFixtureVisibility = status => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: status });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    window.setFixtureVisibility("hidden");
+    window.setFixtureVisibility("visible");
+  });
+  try {
+    await page.getByText("Checking Knowledge access", { exact: true }).waitFor();
+    assert.equal(await page.locator("textarea").isVisible(), false);
+  } finally {
+    releaseDenied.resolve();
+  }
+  await page.getByText("You do not have access to this workspace’s Knowledge.", { exact: true }).waitFor();
+  assert.equal(await page.locator("textarea").count(), 0);
+  assert.equal(await page.getByText("Fixture document", { exact: true }).count(), 0);
   assert.equal(writes, 0);
 });
