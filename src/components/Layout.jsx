@@ -337,6 +337,39 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
   const brand = getBrand(brandId, workspaceMemberships);
   const isConversationsPage = activePage === "conversations";
 
+  const navigationToggle = useRef(null);
+  const navigationPanel = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const panel = navigationPanel.current;
+    const toggle = navigationToggle.current;
+    panel.querySelector("button").focus();
+
+    function handleNavigationKey(event) {
+      if (panel.getClientRects().length === 0) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+      if (event.key !== "Tab") return;
+
+      const controls = [...panel.querySelectorAll("button:not([disabled]), select:not([disabled])")];
+      const first = controls[0];
+      const last = controls.at(-1);
+      const atBoundary = event.shiftKey ? document.activeElement === first : document.activeElement === last;
+      if (!atBoundary && panel.contains(document.activeElement)) return;
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+
+    document.addEventListener("keydown", handleNavigationKey);
+    return () => {
+      document.removeEventListener("keydown", handleNavigationKey);
+      if (toggle?.isConnected) toggle.focus({ preventScroll: true });
+    };
+  }, [open]);
+
   return (
     <div className="h-dvh overflow-hidden text-ink">
       <div className="fixed inset-y-0 left-0 z-30 hidden lg:block">
@@ -359,7 +392,8 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
             onClick={() => setOpen(false)}
             aria-label="Close navigation backdrop"
           />
-          <div className="relative">
+          <div className="relative" ref={navigationPanel} id="mobile-workspace-navigation"
+            role="dialog" aria-modal="true" aria-label="Workspace navigation">
             <Sidebar
               activePage={activePage}
               onNavigate={onNavigate}
@@ -379,7 +413,10 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
         <header className="z-20 flex h-16 shrink-0 items-center justify-between border-b border-white/70 bg-white/70 px-4 backdrop-blur-2xl dark:border-white/10 dark:bg-slate-950/80 lg:hidden">
           <button
             className="grid h-10 w-10 place-items-center rounded-2xl border border-line bg-white dark:bg-white/5"
+            ref={navigationToggle}
             onClick={() => setOpen(true)}
+            aria-controls={open ? "mobile-workspace-navigation" : undefined}
+            aria-expanded={open}
             aria-label="Open navigation"
           >
             <Menu className="h-5 w-5" />
