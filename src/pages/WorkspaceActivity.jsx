@@ -14,6 +14,11 @@ function summary(event) {
     case "invitation_expired": return "An invitation you issued expired.";
     case "invitee_joined": return `Your invitation was accepted by a new ${roleLabel[event.role] || "team member"}.`;
     case "invitation_accepted": return `You joined as ${roleLabel[event.role] || "a team member"}.`;
+    case "ownership_transfer_requested": return "You requested a workspace ownership transfer.";
+    case "ownership_transfer_received": return "You were nominated to become the workspace owner.";
+    case "ownership_transfer_accepted": return "The workspace ownership transfer was accepted.";
+    case "ownership_transfer_cancelled": return "The workspace ownership request was cancelled or declined.";
+    case "ownership_transfer_expired": return "The workspace ownership request expired.";
     case "role_changed": return `Your role changed to ${roleLabel[event.role] || "a team member"}.`;
     case "seat_limit_changed": return "Your membership was suspended after the workspace plan changed.";
     case "permission_changed": {
@@ -64,7 +69,7 @@ export function WorkspaceActivity() {
         <h1 className="text-2xl font-bold text-ink">Team activity</h1>
         <a href="/" className="text-sm font-semibold text-ink underline">Back to dashboard</a>
       </header>
-      <WorkspaceOwnershipTransfers />
+      <WorkspaceOwnershipTransfers onUpdated={() => setRevision(value => value + 1)} />
       {loading && <p className="text-sm text-muted" role="status">Loading activity…</p>}
       {error && <p className="text-sm text-rose-700 dark:text-rose-300" role="alert">{error}</p>}
       <Card>

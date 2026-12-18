@@ -11,7 +11,7 @@ const messages = {
   wallet_alert_delivery_pending: "A wallet alert is still being processed. Retry after it finishes."
 };
 
-export function WorkspaceOwnershipTransfers({ brandId, members = [] }) {
+export function WorkspaceOwnershipTransfers({ brandId, members = [], onUpdated }) {
   const [transfers, setTransfers] = useState(null);
   const [scope, setScope] = useState(null);
   const [recipient, setRecipient] = useState("");
@@ -42,6 +42,7 @@ export function WorkspaceOwnershipTransfers({ brandId, members = [] }) {
       setNotice(success);
       setRecipient("");
       setRevision(value => value + 1);
+      onUpdated?.();
     } catch (failure) {
       setError(messages[failure.data?.error] || "Could not update the ownership request. Try again.");
     } finally {
