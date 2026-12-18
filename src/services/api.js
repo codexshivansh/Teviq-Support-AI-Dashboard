@@ -120,6 +120,29 @@ export const api = {
       method: "DELETE", requiresAuth: true
     });
   },
+  platformTeamInvitations(after, signal) {
+    return platformTeamPage("invitations", after, signal);
+  },
+  createPlatformInvitation(email, role) {
+    return request("/api/platform-team/invitations", {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ email, role })
+    });
+  },
+  resendPlatformInvitation(invitationId) {
+    return request(`/api/platform-team/invitations/${encodeURIComponent(invitationId)}/resend`, {
+      method: "POST", requiresAuth: true
+    });
+  },
+  revokePlatformInvitation(invitationId) {
+    return request(`/api/platform-team/invitations/${encodeURIComponent(invitationId)}`, {
+      method: "DELETE", requiresAuth: true
+    });
+  },
+  acceptPlatformInvitation(token) {
+    return request("/api/platform-team/invitations/accept", {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ token })
+    });
+  },
   platformTeamMembers(after, signal) {
     return platformTeamPage("members", after, signal);
   },

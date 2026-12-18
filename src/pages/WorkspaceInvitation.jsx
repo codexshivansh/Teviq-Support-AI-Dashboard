@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { platformTeamPath } from "../lib/platformTeam";
 import { api } from "../services/api";
 
-export function WorkspaceInvitation({ onSignOut }) {
+export function WorkspaceInvitation({ onSignOut, platform = false }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -14,12 +15,18 @@ export function WorkspaceInvitation({ onSignOut }) {
     setBusy(true);
     setError("");
     try {
-      const { brandId } = await api.acceptWorkspaceInvitation(code.trim());
-      if (!brandId) throw new Error("Missing workspace");
+      const result = await (platform ? api.acceptPlatformInvitation(code.trim()) : api.acceptWorkspaceInvitation(code.trim()));
+      if (!platform && !result?.brandId) throw new Error("Missing workspace");
       setCode("");
       setJoined(true);
-      try { localStorage.setItem("teviq:selectedBrandId", brandId); } catch { /* Membership is stored on the server. */ }
+      if (!platform) {
+        try { localStorage.setItem("teviq:selectedBrandId", result.brandId); } catch { /* Membership is stored on the server. */ }
+      }
     } catch (failure) {
+      if (["platform_mfa_required", "platform_reverification_required"].includes(failure.data?.error)) {
+        setError("Sign in again with multi-factor verification, then enter your invitation code.");
+        return;
+      }
       setError(failure.status === 403
         ? "This invitation is unavailable. Check that you signed in with the invited email, or ask the owner for a new code."
         : "The invitation could not be checked. Please try again.");
@@ -28,12 +35,13 @@ export function WorkspaceInvitation({ onSignOut }) {
     }
   }
 
+  const teamName = platform ? "platform team" : "workspace";
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10">
       <Card className="w-full max-w-lg space-y-5">
-        <h1 className="text-2xl font-bold text-ink">{joined ? "Workspace joined" : "Accept a workspace invitation"}</h1>
-        {joined ? <a href="/conversations" className="inline-block rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white dark:bg-white dark:text-slate-950">Open conversations</a> : <>
-          <p className="text-sm text-muted">Paste the code from your workspace owner. Your account must have the invited email verified.</p>
+        <h1 className="text-2xl font-bold text-ink">{joined ? (platform ? "Invitation accepted" : "Workspace joined") : `Accept a ${teamName} invitation`}</h1>
+        {joined ? <a href={platform ? platformTeamPath : "/conversations"} className="inline-block rounded-2xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white dark:bg-white dark:text-slate-950">{platform ? "Open Platform Team" : "Open conversations"}</a> : <>
+          <p className="text-sm text-muted">Paste the code from your {teamName} owner. Sign in with the verified email on the invitation.{platform && " Multi-factor verification is required."}</p>
           <form onSubmit={accept} className="space-y-4">
             <label className="grid gap-2 text-sm font-semibold text-ink">
               Invitation code

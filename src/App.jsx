@@ -7,7 +7,7 @@ import { useBrands } from "./hooks/useBrands";
 import { LoginPage } from "./components/LoginPage";
 import { useTeviqAuth } from "./auth/AuthContext";
 import { setAuthTokenGetter } from "./services/api";
-import { platformTeamAvailable, platformTeamPath } from "./lib/platformTeam";
+import { platformInvitationPath, platformTeamAvailable, platformTeamPath } from "./lib/platformTeam";
 import { workspaceActivityPath, workspaceInvitationPath, workspaceTeamAvailable } from "./lib/workspaceTeam";
 
 rememberPurchase(window.location.search, sessionStorage);
@@ -148,7 +148,8 @@ function WorkspaceLoading({ fullScreen = false }) {
 export default function App() {
   const auth = useTeviqAuth();
   const platformBillingPage = platformTeamAvailable() && window.location.pathname === pagePaths["admin-billing"];
-  const platformPage = platformTeamAvailable() && (window.location.pathname === platformTeamPath || platformBillingPage);
+  const platformInvitationPage = platformTeamAvailable() && window.location.pathname === platformInvitationPath;
+  const platformPage = platformTeamAvailable() && (window.location.pathname === platformTeamPath || platformBillingPage || platformInvitationPage);
   const activityPage = workspaceTeamAvailable() && window.location.pathname === workspaceActivityPath;
   const { brands, loading: brandsLoading, error: brandsError } = useBrands(
     auth.isAuthenticated && !platformPage && !activityPage,
@@ -240,7 +241,13 @@ export default function App() {
   }
 
   if (!auth.isAuthenticated) {
-    return <LoginPage returnPath={platformBillingPage ? pagePaths["admin-billing"] : platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
+    return <LoginPage returnPath={platformBillingPage ? pagePaths["admin-billing"] : platformInvitationPage ? platformInvitationPath : platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
+  }
+
+  if (platformInvitationPage) {
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}>
+      <WorkspaceInvitation platform onSignOut={() => auth.signOut({ redirectUrl: platformInvitationPath })} />
+    </Suspense>;
   }
 
   if (platformPage) {

@@ -1,6 +1,7 @@
 import { billingTestAvailable } from "./billingTest";
 
 export const platformTeamPath = "/platform/team";
+export const platformInvitationPath = "/platform/team/invitation";
 
 export function platformTeamAvailable() {
   return import.meta.env.MODE === "billing-test" &&

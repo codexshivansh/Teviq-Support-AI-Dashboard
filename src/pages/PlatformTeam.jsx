@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { PlatformInvitations } from "../components/PlatformInvitations";
 import { api } from "../services/api";
 
 const staffRoles = {
@@ -414,6 +415,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         </ul>
         {members.next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
       </Card>}
+      {profile?.role === "platform_owner" && <PlatformInvitations staffRoles={staffRoles} errorText={errorText} />}
       {profile?.role === "platform_owner" && <PlatformAudit />}
     </main>
   );
