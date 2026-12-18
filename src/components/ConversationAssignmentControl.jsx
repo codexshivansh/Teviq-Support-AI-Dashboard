@@ -6,7 +6,7 @@ const roles = { owner: "Owner", admin: "Admin", manager: "Manager", agent: "Supp
 
 export function ConversationAssignmentControl({ brandId, channel, customerId, assignedUserId, onAssigned }) {
   const { user } = useTeviqAuth();
-  const [assignees, setAssignees] = useState([]);
+  const [assignees, setAssignees] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -16,6 +16,7 @@ export function ConversationAssignmentControl({ brandId, channel, customerId, as
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setAssignees(null);
     setError("");
     api.getConversationAssignees(brandId, controller.signal).then(result => {
       if (!controller.signal.aborted) setAssignees(result.assignees);
@@ -47,12 +48,12 @@ export function ConversationAssignmentControl({ brandId, channel, customerId, as
       <label className="flex items-center gap-2">
         Assigned to
         <select className="max-w-60 rounded-lg border border-line bg-transparent px-2 py-1"
-          value={current} disabled={loading || busy || !customerId}
+          value={current} disabled={!assignees || loading || busy || !customerId}
           onChange={event => void assign(event.target.value)}>
           <option value="">Unassigned</option>
-          {current && !assignees.some(member => member.userId === current) &&
+          {current && !assignees?.some(member => member.userId === current) &&
             <option value={current} disabled>Current assignee unavailable</option>}
-          {assignees.map(member => (
+          {assignees?.map(member => (
             <option key={member.userId} value={member.userId}>
               {member.userId === user?.id ? "Me" : member.userId} · {roles[member.role]}
             </option>
