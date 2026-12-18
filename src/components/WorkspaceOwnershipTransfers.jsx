@@ -13,6 +13,7 @@ const messages = {
 
 export function WorkspaceOwnershipTransfers({ brandId, members = [] }) {
   const [transfers, setTransfers] = useState(null);
+  const [scope, setScope] = useState(null);
   const [recipient, setRecipient] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,7 +23,10 @@ export function WorkspaceOwnershipTransfers({ brandId, members = [] }) {
   useEffect(() => {
     const controller = new AbortController();
     api.listWorkspaceOwnershipTransfers(controller.signal).then(result => {
-      if (!controller.signal.aborted) setTransfers(result.transfers);
+      if (!controller.signal.aborted) {
+        setTransfers(result.transfers);
+        setScope(result.scopedBrandId || null);
+      }
     }).catch(failure => {
       if (!controller.signal.aborted && failure.status !== 404) setError("Ownership requests could not be loaded.");
     });
@@ -46,6 +50,7 @@ export function WorkspaceOwnershipTransfers({ brandId, members = [] }) {
   }
 
   const visible = transfers?.filter(item => brandId ? item.brand_id === brandId : item.direction === "incoming") || [];
+  if (brandId && scope && brandId !== scope) return null;
   if (!error && !notice && (!transfers || (!brandId && visible.length === 0))) return null;
   const eligibleMembers = members.filter(member => member.status === "active");
   const canNominate = Boolean(transfers && brandId && eligibleMembers.length && !visible.length);

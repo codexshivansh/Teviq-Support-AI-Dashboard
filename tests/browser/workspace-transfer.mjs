@@ -102,3 +102,11 @@ test("disabled staging endpoint hides transfer controls", async t => {
   await page.waitForLoadState("networkidle");
   assert.equal(await page.getByRole("region", { name: "Workspace ownership transfer" }).count(), 0);
 });
+
+test("workspace scope keeps nomination hidden for other owners", async t => {
+  const { page } = await openTransfer(t, () => ({
+    json: { transfers: [], scopedBrandId: "different-qa-workspace" }
+  }), { owner: true });
+  await page.waitForLoadState("networkidle");
+  assert.equal(await page.getByRole("region", { name: "Workspace ownership transfer" }).count(), 0);
+});
