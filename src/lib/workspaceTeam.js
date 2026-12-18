@@ -1,5 +1,6 @@
 import { billingTestAvailable } from "./billingTest";
 
+export const workspaceActivityPath = "/team/activity";
 export const workspaceInvitationPath = "/team/invitation";
 
 export function workspaceTeamAvailable() {

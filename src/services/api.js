@@ -111,6 +111,14 @@ export const api = {
       method: "PATCH", requiresAuth: true, body: JSON.stringify(changes)
     });
   },
+  workspaceTeamActivity(signal) {
+    return request("/api/workspace-team/activity", { requiresAuth: true, signal });
+  },
+  markWorkspaceActivityRead(eventId) {
+    return request(`/api/workspace-team/activity/${encodeURIComponent(eventId)}/read`, {
+      method: "PUT", requiresAuth: true
+    });
+  },
   listWorkspaceTeam(signal) {
     return request("/api/workspace-team", { requiresAuth: true, signal });
   },

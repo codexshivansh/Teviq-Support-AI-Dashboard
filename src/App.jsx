@@ -8,7 +8,7 @@ import { LoginPage } from "./components/LoginPage";
 import { useTeviqAuth } from "./auth/AuthContext";
 import { setAuthTokenGetter } from "./services/api";
 import { platformTeamAvailable, platformTeamPath } from "./lib/platformTeam";
-import { workspaceInvitationPath, workspaceTeamAvailable } from "./lib/workspaceTeam";
+import { workspaceActivityPath, workspaceInvitationPath, workspaceTeamAvailable } from "./lib/workspaceTeam";
 
 rememberPurchase(window.location.search, sessionStorage);
 
@@ -26,6 +26,7 @@ const ShopifyStatus = lazyNamed(() => import("./pages/ShopifyStatus"), "ShopifyS
 const AnalyticsPreview = lazyNamed(() => import("./pages/AnalyticsPreview"), "AnalyticsPreview");
 const WidgetInstall = lazyNamed(() => import("./pages/WidgetInstall"), "WidgetInstall");
 const PlatformTeam = lazyNamed(() => import("./pages/PlatformTeam"), "PlatformTeam");
+const WorkspaceActivity = lazyNamed(() => import("./pages/WorkspaceActivity"), "WorkspaceActivity");
 const WorkspaceInvitation = lazyNamed(() => import("./pages/WorkspaceInvitation"), "WorkspaceInvitation");
 const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const Onboarding = lazyNamed(() => import("./pages/Onboarding"), "Onboarding");
@@ -56,6 +57,7 @@ const pagePaths = {
   shopify: "/shopify",
   analytics: "/analytics",
   "widget-install": "/widget-install",
+  "team-activity": workspaceActivityPath,
   settings: "/settings"
 };
 
@@ -87,7 +89,7 @@ function getBrandIdFromMetadata(metadata = {}, brands = []) {
   }) || "";
 }
 
-function BrandNotConfigured({ onSignOut }) {
+function BrandNotConfigured({ onSignOut, showTeamActivity }) {
   return (
     // Fixed light page background regardless of dashboard theme, so the
     // --color-* vars are pinned to light values here too (see the same
@@ -123,6 +125,7 @@ function BrandNotConfigured({ onSignOut }) {
         >
           Sign out
         </button>
+          {showTeamActivity && <a className="ml-3 text-sm font-semibold text-ink underline" href={workspaceActivityPath}>Team activity</a>}
       </motion.div>
     </div>
   );
@@ -145,7 +148,8 @@ function WorkspaceLoading({ fullScreen = false }) {
 export default function App() {
   const auth = useTeviqAuth();
   const platformPage = platformTeamAvailable() && window.location.pathname === platformTeamPath;
-  const { brands, loading: brandsLoading, error: brandsError } = useBrands(auth.isAuthenticated && !platformPage);
+  const activityPage = workspaceTeamAvailable() && window.location.pathname === workspaceActivityPath;
+  const { brands, loading: brandsLoading, error: brandsError } = useBrands(auth.isAuthenticated && !platformPage && !activityPage);
   const [activePage, setActivePage] = useState(() => pageFromPath(window.location.pathname));
   const [brandId, setBrandId] = useState(getInitialBrandId);
   const [onboardingCompleteOverride, setOnboardingCompleteOverride] = useState(false);
@@ -187,19 +191,19 @@ export default function App() {
   }, [auth]);
 
   useEffect(() => {
-    if (platformPage || !activeBrandId) return;
+    if (platformPage || activityPage || !activeBrandId) return;
     try {
       localStorage.setItem("teviq:selectedBrandId", activeBrandId);
     } catch {
       // Local storage can be unavailable in restricted browsers; ignore for demo mode.
     }
-  }, [activeBrandId, platformPage]);
+  }, [activeBrandId, activityPage, platformPage]);
 
   useEffect(() => {
-    if (platformPage || !auth.isAuthenticated || (teamMode && brandsLoading)) return;
+    if (platformPage || activityPage || !auth.isAuthenticated || (teamMode && brandsLoading)) return;
     if (brandId === activeBrandId) return;
     setBrandId(activeBrandId);
-  }, [activeBrandId, auth.isAuthenticated, brandId, brandsLoading, platformPage, teamMode]);
+  }, [activeBrandId, activityPage, auth.isAuthenticated, brandId, brandsLoading, platformPage, teamMode]);
 
   useEffect(() => {
     const handlePopState = () => setActivePage(pageFromPath(window.location.pathname));
@@ -227,13 +231,17 @@ export default function App() {
   }
 
   if (!auth.isAuthenticated) {
-    return <LoginPage returnPath={platformPage ? platformTeamPath : invitationPage ? workspaceInvitationPath : undefined} />;
+    return <LoginPage returnPath={platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
   }
 
   if (platformPage) {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
       <PlatformTeam onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })} />
     </Suspense>;
+  }
+
+  if (activityPage) {
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}><WorkspaceActivity /></Suspense>;
   }
 
   if (invitationPage) {
@@ -265,7 +273,7 @@ export default function App() {
   }
 
   if (!canSelectWorkspace && !auth.isDemoSession && !hasAssignedBrand) {
-    return <BrandNotConfigured onSignOut={auth.signOut} />;
+    return <BrandNotConfigured onSignOut={auth.signOut} showTeamActivity={teamMode} />;
   }
 
   return (

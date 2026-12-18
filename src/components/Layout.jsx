@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { billingTestAvailable } from "../lib/billingTest";
 import { useTeviqAuth } from "../auth/AuthContext";
 import { getBrand } from "../data/brands";
@@ -34,7 +35,8 @@ const navItems = [
   { id: "shopify", label: "Shopify", icon: ShoppingBag },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "widget-install", label: "Widget Install", icon: Code2 },
-  { id: "settings", label: "Settings", icon: Settings }
+  { id: "settings", label: "Settings", icon: Settings },
+  { id: "team-activity", label: "Team activity", icon: Monitor }
 ];
 
 function WorkspaceSelector({ brandId, onBrandChange, compact = false }) {
@@ -112,6 +114,7 @@ function Sidebar({ activePage, onNavigate, onClose, brandId, onBrandChange, isTe
 
       <nav className="mt-6 space-y-1">
         {navItems.filter(item => (item.id !== 'billing' || billingTestAvailable()) &&
+          (item.id !== 'team-activity' || workspaceTeamAvailable()) &&
           (!item.adminOnly || (isTeviqAdmin && billingTestAvailable()))).map((item) => {
           const Icon = item.icon;
           const isActive = activePage === item.id;
