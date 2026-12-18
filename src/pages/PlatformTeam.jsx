@@ -23,6 +23,68 @@ function errorText(error) {
   return "The platform team request could not be completed.";
 }
 
+function WorkspaceScopeControls({ members, busy, onAction }) {
+  const [scopeId, setScopeId] = useState("");
+
+  function grant(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const days = Number(fields.get("days"));
+    const expiresAt = new Date(Date.now() + days * 86400000).toISOString();
+    void onAction(async () => {
+      const result = await api.grantPlatformWorkspaceScope({
+        memberId: fields.get("memberId"),
+        brandId: fields.get("brandId").trim(),
+        evidenceReference: fields.get("evidenceReference").trim(),
+        expiresAt
+      });
+      setScopeId(result.scopeId);
+    }, "Workspace access granted.");
+  }
+
+  function revoke(event) {
+    event.preventDefault();
+    void onAction(async () => {
+      await api.revokePlatformWorkspaceScope(scopeId.trim());
+      setScopeId("");
+    }, "Workspace access revoked.");
+  }
+
+  return (
+    <Card className="space-y-4">
+      <h2 className="font-semibold text-ink">Workspace access grants</h2>
+      <form onSubmit={grant}>
+        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1">Staff member
+            <select required name="memberId" defaultValue="" className="rounded-lg border border-line bg-transparent p-2">
+              <option value="">Select a staff member</option>
+              {members.filter(member => member.role !== "platform_owner" && member.status === "active")
+                .map(member => <option key={member.userId} value={member.userId}>{member.userId}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1">Workspace ID
+            <input required name="brandId" maxLength={200} className="rounded-lg border border-line bg-transparent p-2" />
+          </label>
+          <label className="grid gap-1">Authorization reference
+            <input required name="evidenceReference" maxLength={200} className="rounded-lg border border-line bg-transparent p-2" />
+          </label>
+          <label className="grid gap-1">Expires after (days)
+            <input required type="number" name="days" min={1} max={30} defaultValue={1} className="rounded-lg border border-line bg-transparent p-2" />
+          </label>
+          <Button type="submit" disabled={busy}>Grant workspace access</Button>
+        </fieldset>
+      </form>
+      <form onSubmit={revoke} className="flex flex-wrap items-end gap-2 border-t border-line pt-4">
+        <label className="grid flex-1 gap-1">Grant ID
+          <input required disabled={busy} value={scopeId} maxLength={36} onChange={event => setScopeId(event.target.value)}
+            className="rounded-lg border border-line bg-transparent p-2" />
+        </label>
+        <Button type="submit" variant="secondary" disabled={busy}>Revoke grant</Button>
+      </form>
+    </Card>
+  );
+}
+
 export function PlatformTeam({ onSignOut }) {
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
@@ -104,15 +166,17 @@ export function PlatformTeam({ onSignOut }) {
     }
   }
 
-  async function transfer(action, message) {
+  async function transfer(action, message, reload = true) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await action();
-      setRecipientId("");
       setNotice(message);
-      setRevision(value => value + 1);
+      if (reload) {
+        setRecipientId("");
+        setRevision(value => value + 1);
+      }
     } catch (failure) {
       if (failure.status === 401 || failure.data?.error === "platform_access_denied") setProfile(null);
       setError(errorText(failure));
@@ -188,6 +252,8 @@ export function PlatformTeam({ onSignOut }) {
             </form>}
         </Card>}
 
+      {profile?.role === "platform_owner" &&
+        <WorkspaceScopeControls members={members.items} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
       {profile?.role === "platform_owner" && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Staff access</h2>
         <ul className="divide-y divide-line">

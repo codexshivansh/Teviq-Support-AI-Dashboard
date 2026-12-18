@@ -103,6 +103,16 @@ export const api = {
       method: accept ? "POST" : "DELETE", requiresAuth: true
     });
   },
+  grantPlatformWorkspaceScope(payload) {
+    return request("/api/platform-team/workspace-scopes", {
+      method: "POST", body: JSON.stringify(payload), requiresAuth: true
+    });
+  },
+  revokePlatformWorkspaceScope(scopeId) {
+    return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}`, {
+      method: "DELETE", requiresAuth: true
+    });
+  },
   platformTeamMembers(after, signal) {
     return platformTeamPage("members", after, signal);
   },
