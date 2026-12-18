@@ -31,6 +31,7 @@ const auditActions = {
   "platform.invitation.accepted": "Staff invitation accepted",
   "platform.invitation.revoked": "Staff invitation revoked",
   "workspace.directory.read": "Workspace accessed in directory",
+  "workspace.setup.read": "Workspace setup status viewed",
   "workspace.scope.granted": "Workspace access granted",
   "workspace.scope.revoked": "Workspace access revoked"
 };
@@ -202,6 +203,59 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
   );
 }
 
+function WorkspaceSetupStatus({ brandId, onClose }) {
+  const [setup, setSetup] = useState(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let expiryTimer;
+    function checkExpiry(expiresAt) {
+      const remaining = Date.parse(expiresAt) - Date.now();
+      if (remaining > 0) {
+        expiryTimer = setTimeout(() => checkExpiry(expiresAt), Math.min(remaining, 86400000));
+        return;
+      }
+      setSetup(null);
+      setError("Workspace access expired.");
+    }
+    api.platformWorkspaceSetup(brandId, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setSetup(result);
+      checkExpiry(result.scopeExpiresAt);
+    }).catch(failure => {
+      if (!controller.signal.aborted) setError(errorText(failure));
+    });
+    return () => {
+      controller.abort();
+      clearTimeout(expiryTimer);
+    };
+  }, [brandId, revision]);
+
+  return <Card className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold text-ink">Workspace setup</h2>
+      <Button variant="secondary" onClick={onClose}>Close setup status</Button>
+    </div>
+    {!setup && !error && <p role="status" className="text-sm text-muted">Checking setup status…</p>}
+    {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+    {setup && <>
+      <p className="break-words text-sm font-medium text-ink">{setup.name}</p>
+      <dl className="grid gap-2 text-sm sm:grid-cols-3">
+        <div><dt>Website</dt><dd className="text-muted">{setup.websiteInstallationConfirmed ? "Installation confirmed" : "Installation unconfirmed"}</dd></div>
+        <div><dt>WhatsApp</dt><dd className="text-muted">{setup.whatsappConnected ? "Connected" : "Disconnected"}</dd></div>
+        <div><dt>Instagram</dt><dd className="text-muted">{setup.instagramConnected ? "Connected" : "Disconnected"}</dd></div>
+      </dl>
+      <Button variant="secondary" onClick={() => {
+        setSetup(null);
+        setError("");
+        setRevision(value => value + 1);
+      }}>Refresh setup status</Button>
+    </>}
+  </Card>;
+}
+
 export function PlatformTeam({ onSignOut, billingReview }) {
   const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
@@ -215,6 +269,7 @@ export function PlatformTeam({ onSignOut, billingReview }) {
   const [confirmId, setConfirmId] = useState(null);
   const [transfers, setTransfers] = useState([]);
   const [recipientId, setRecipientId] = useState("");
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -344,11 +399,17 @@ export function PlatformTeam({ onSignOut, billingReview }) {
         {directory.items.length ? <ul className="divide-y divide-line">
           {directory.items.map(workspace => <li key={workspace.brandId} className="flex flex-wrap justify-between gap-2 py-2">
             <span className="font-medium text-ink">{workspace.name}</span>
-            <span className="text-sm text-muted">Access expires {new Date(workspace.expiresAt).toLocaleString()}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted">Access expires {new Date(workspace.expiresAt).toLocaleString()}</span>
+              <Button variant="secondary" onClick={() => setSelectedWorkspaceId(workspace.brandId)}>View setup status</Button>
+            </div>
           </li>)}
         </ul> : <p className="text-sm text-muted">No workspace grants are active.</p>}
         {directory.next && <Button variant="secondary" disabled={busy} onClick={() => void more("workspaces")}>Load more workspaces</Button>}
       </Card>}
+
+      {profile && selectedWorkspaceId && directory.items.some(item => item.brandId === selectedWorkspaceId) &&
+        <WorkspaceSetupStatus key={selectedWorkspaceId} brandId={selectedWorkspaceId} onClose={() => setSelectedWorkspaceId(null)} />}
 
       {profile && (profile.role === "platform_owner" || transfers.length > 0) &&
         <Card className="space-y-3">

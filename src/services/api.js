@@ -89,6 +89,9 @@ export const api = {
   platformTeamWorkspaces(after, signal) {
     return platformTeamPage("workspaces", after, signal);
   },
+  platformWorkspaceSetup(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
+  },
   platformOwnerTransfers(signal) {
     return request("/api/platform-team/owner-transfers", { requiresAuth: true, signal });
   },
