@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const id = "228f3986-1f35-4895-860d-4ac5b400a9ba";
+const base = "/api/workspace-team";
+const list = `${base}/ownership-transfers`;
+const workspace = `${base}/qa-workspace/ownership-transfers`;
+const transfer = { id, brand_id: "qa-workspace", brand_name: "QA workspace", recipient_user_id: "recipient",
+  expires_at: "2099-10-01T00:00:00Z" };
+let server;
+let browser;
+let url;
+
+before(async () => {
+  server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  await server.listen();
+  url = new URL("/tests/fixtures/workspace-transfer.html", server.resolvedUrls.local[0]);
+  browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+});
+
+after(async () => {
+  try { await browser?.close(); } finally { await server?.close(); }
+});
+
+async function openTransfer(t, respond, { owner = false } = {}) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const calls = [];
+  await page.route("**/api/workspace-team/**", async route => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: {
+        "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*"
+      } });
+      return;
+    }
+    const call = { path: new URL(request.url()).pathname, method: request.method(), body: request.postDataJSON() };
+    assert.equal(request.headers().authorization, "Bearer qa-browser-token");
+    calls.push(call);
+    const response = respond(call);
+    await route.fulfill({ ...response, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto(owner ? `${url.href}?view=owner` : url.href);
+  return { page, calls };
+}
+
+test("owner nominates an active member and cancels the resulting request", async t => {
+  let outgoing = false;
+  const { page, calls } = await openTransfer(t, ({ path, method }) => {
+    if (path === list && method === "GET") {
+      return { json: { transfers: outgoing ? [{ ...transfer, direction: "outgoing" }] : [] } };
+    }
+    if (path === workspace && method === "POST") {
+      outgoing = true;
+      return { status: 201, json: { requestId: id } };
+    }
+    if (path === `${workspace}/${id}` && method === "DELETE") {
+      outgoing = false;
+      return { status: 204 };
+    }
+    throw new Error("Unexpected owner transfer request");
+  }, { owner: true });
+  await page.getByRole("combobox", { name: "New owner" }).selectOption({ label: "QA teammate" });
+  assert.equal(await page.getByRole("option", { name: "Suspended teammate" }).count(), 0);
+  await page.getByRole("button", { name: "Request transfer" }).click();
+  await page.getByText("Requested for recipient").waitFor();
+  assert.deepEqual(calls.find(call => call.method === "POST").body, { recipientId: "recipient" });
+  await page.getByRole("button", { name: "Cancel request" }).click();
+  await page.getByText("Request cancelled.", { exact: true }).waitFor();
+  await page.getByRole("combobox", { name: "New owner" }).waitFor();
+});
+
+test("recipient sees the billing hold and can retry after it clears", async t => {
+  let attempts = 0;
+  const { page, calls } = await openTransfer(t, ({ path, method }) => {
+    if (path === list && method === "GET") {
+      return { json: { transfers: attempts < 2 ? [{ ...transfer, direction: "incoming" }] : [] } };
+    }
+    if (path === `${workspace}/${id}/accept` && method === "POST") {
+      attempts++;
+      return attempts === 1 ? { status: 409, json: { error: "billing_handoff_required" } } : { json: { accepted: true } };
+    }
+    throw new Error("Unexpected recipient transfer request");
+  });
+  const accept = page.getByRole("button", { name: "Accept ownership" });
+  page.once("dialog", dialog => dialog.dismiss());
+  await accept.click();
+  assert.equal(calls.filter(call => call.method === "POST").length, 0);
+  page.on("dialog", dialog => dialog.accept());
+  await accept.click();
+  await page.getByRole("alert").getByText(/Billing is still being reconciled/).waitFor();
+  await accept.click();
+  await page.getByRole("status").getByText(/Ownership accepted/).waitFor();
+  await accept.waitFor({ state: "detached" });
+  assert.deepEqual(calls.filter(call => call.method === "POST").map(call => call.body), [null, null]);
+});
+
+test("disabled staging endpoint hides transfer controls", async t => {
+  const { page } = await openTransfer(t, () => ({ status: 404, json: { error: "not_found" } }), { owner: true });
+  await page.waitForLoadState("networkidle");
+  assert.equal(await page.getByRole("region", { name: "Workspace ownership transfer" }).count(), 0);
+});
