@@ -104,7 +104,7 @@ test("Platform Owner keyboard removal refreshes revoked grants without losing fo
   assert.deepEqual(removals, [{ status: "removed" }, { status: "removed" }]);
 });
 
-async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }) {
+async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, fundedUsage }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -115,7 +115,7 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage(fundedUsage ? { viewport: { width: 320, height: 740 } } : {});
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
     let visibility = "visible";
@@ -128,6 +128,8 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
   let allowed = true;
   let financeAllowed = true;
   let financeReads = 0;
+  let usageAllowed = true;
+  let usageReads = 0;
   let setupReads = 0;
   let includeWorkspace = true;
   const expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -140,6 +142,16 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
     let response;
     if (path.endsWith("/me")) response = { json: { role } };
     if (path.endsWith("/owner-transfers")) response = { json: { transfers: [] } };
+    if (role === "platform_owner") {
+      const ownerData = {
+        "/api/platform-team/members": { members: [] },
+        "/api/platform-team/member-counts": { active: 0, suspended: 0, removed: 0 },
+        "/api/platform-team/workspace-scopes": { grants: [] },
+        "/api/platform-team/invitations": { invitations: [] },
+        "/api/platform-team/audit": { events: [] }
+      }[path];
+      if (ownerData) response = { json: ownerData };
+    }
     if (path.endsWith("/workspaces")) response = { json: { workspaces: includeWorkspace ? [{ brandId: "scope-qa", name: "Scope QA", expiresAt }] : [] } };
     if (path.endsWith("/scope-qa/setup")) {
       setupReads += 1;
@@ -151,6 +163,13 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
       financeReads += 1;
       response = allowed && financeAllowed
         ? { json: finance }
+        : { status: 403, json: { error: "platform_access_denied" } };
+    }
+    if (path.endsWith("/scope-qa/funded-usage-review")) {
+      assert.ok(fundedUsage, "Unexpected funded usage request");
+      usageReads += 1;
+      response = allowed && usageAllowed
+        ? { json: new URL(request.url()).searchParams.has("after") ? fundedUsage.second : fundedUsage.first }
         : { status: 403, json: { error: "platform_access_denied" } };
     }
     assert.ok(response, path);
@@ -166,6 +185,7 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
     await page.getByRole("region", { name: "Support activity" }).getByText("4", { exact: true }).waitFor();
   }
   const ledger = page.getByRole("region", { name: "Subscription ledger", exact: true });
+  const usage = page.getByRole("region", { name: "Funded usage review", exact: true });
   if (finance) {
     assert.equal(financeReads, 0);
     await page.getByRole("button", { name: "View subscription ledger", exact: true }).click();
@@ -179,13 +199,36 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }
     await ledger.getByRole("button", { name: "Refresh ledger totals", exact: true }).click();
     await ledger.getByText("-₹150.00", { exact: true }).waitFor();
     assert.equal(financeReads, 3);
-  } else {
+  } else if (role !== "platform_owner") {
     assert.equal(await page.getByRole("button", { name: "View subscription ledger", exact: true }).count(), 0);
+  }
+  if (fundedUsage) {
+    assert.equal(usageReads, 0);
+    await page.getByRole("button", { name: "View funded usage review", exact: true }).click();
+    await usage.getByText("Website · Provider outcome unknown", { exact: true }).waitFor();
+    await usage.getByText("3,880 tokens", { exact: true }).waitFor();
+    await usage.getByText("No Groq receipt recorded.", { exact: true }).waitFor();
+    await usage.getByText("₹9,00,71,99,254.740993", { exact: true }).waitFor();
+    assert.ok(await usage.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await usage.getByRole("button", { name: "Next page" }).click();
+    await usage.getByText("Groq receipt · HTTP 200 · 180 tokens reported", { exact: true }).waitFor();
+    assert.equal(await usage.getByText("No Groq receipt recorded.", { exact: true }).count(), 0);
+    usageAllowed = false;
+    await usage.getByRole("button", { name: "Refresh usage review" }).click();
+    await usage.getByRole("alert").getByText("Funded usage access is unavailable for this workspace.").waitFor();
+    assert.equal(await usage.getByText("Groq receipt", { exact: false }).count(), 0);
+    usageAllowed = true;
+    await usage.getByRole("button", { name: "First page" }).click();
+    await usage.getByText("No Groq receipt recorded.", { exact: true }).waitFor();
+    assert.equal(usageReads, 4);
+  } else {
+    assert.equal(await page.getByRole("button", { name: "View funded usage review", exact: true }).count(), 0);
   }
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
   assert.equal(await ledger.count(), 0);
+  assert.equal(await usage.count(), 0);
   assert.equal(setupReads, 1);
   await page.evaluate(() => window.setTestVisibility("visible"));
   const openSetup = page.getByRole("button", { name: "View setup status" });
@@ -234,6 +277,23 @@ test("restricted or revoked Platform access clears the subscription ledger", { t
     }
   })
 );
+
+test("funded usage review hides previous evidence after scope denial", { timeout: 15000 }, t => {
+  const first = {
+    id: "612ff868-7467-4f6e-9ae0-000000000001", channel: "widget", status: "unknown",
+    createdAt: "2026-12-19T08:15:20.123456+00:00", maximumTokens: 3880, includedTokensHeld: 2880,
+    prepaidSubpaiseHeld: "9007199254740993", receipt: null
+  };
+  const second = {
+    ...first, id: "612ff868-7467-4f6e-9ae0-000000000002", channel: "instagram", status: "reserved",
+    receipt: { requestId: "rq_review_fixture", completionId: "chatcmpl-review_fixture", httpStatus: 200, recordedTokens: 180 }
+  };
+  return checkRevokedSetup(t, {
+    role: "platform_owner",
+    visibleText: "Installation confirmed",
+    fundedUsage: { first: { reservations: [first], next: "fixture-cursor" }, second: { reservations: [second], next: null } }
+  });
+});
 
 test("assistant settings preserve concurrent edits and clear after permission denial", { timeout: 15000 }, async t => {
   const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });

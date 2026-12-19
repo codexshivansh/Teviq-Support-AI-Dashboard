@@ -3,6 +3,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
+import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
 import { useVisibleTab } from "../hooks/useVisibleTab";
 import { formatWalletCredit } from "../lib/formatWalletCredit";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
@@ -92,6 +93,7 @@ const auditActions = {
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.financial_summary.read": "Workspace subscription ledger viewed",
   "workspace.wallet_ledger.read": "Workspace prepaid wallet ledger viewed",
+  "workspace.funded_usage_review.read": "Workspace funded usage review viewed",
   "workspace.assistant_settings.read": "Workspace assistant settings viewed",
   "workspace.assistant_settings.updated": "Workspace assistant settings updated",
   "workspace.scope.granted": "Workspace access granted",
@@ -735,7 +737,10 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
         <AssistantSettingsEditor brandId={brandId} loadSettings={api.platformAssistantSettings}
           updateSettings={api.updatePlatformAssistantSettings} errorText={errorText} />}
       {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceLedger brandId={brandId} ledger={subscriptionLedger} />}
-      {role === "platform_owner" && <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />}
+      {role === "platform_owner" && <>
+        <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />
+        <WorkspaceFundedUsageReview brandId={brandId} />
+      </>}
       {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
     </>}

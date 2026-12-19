@@ -117,6 +117,12 @@ export const api = {
       requiresAuth: true, signal
     });
   },
+  platformFundedUsageReview(brandId, after, signal) {
+    const query = after ? `?${new URLSearchParams({ after })}` : "";
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/funded-usage-review${query}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
   retryPlatformDelivery(brandId, eventId, reason) {
     const workspace = encodeURIComponent(brandId);
     const event = encodeURIComponent(eventId);
