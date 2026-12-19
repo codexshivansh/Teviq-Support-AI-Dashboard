@@ -14,13 +14,32 @@ export function useBrands(enabled = true, { refreshMembership = false, accountId
       return;
     }
 
-    const controller = new AbortController();
     const teamMode = workspaceTeamAvailable();
-    let pending = false;
+    let pending;
+    let deadline;
+
+    function finish(controller) {
+      if (pending !== controller) return false;
+      window.clearTimeout(deadline);
+      pending = null;
+      setLoadedAccountId(accountId);
+      setLoading(false);
+      return true;
+    }
 
     async function load() {
       if (pending) return;
-      pending = true;
+      const controller = new AbortController();
+      pending = controller;
+      if (teamMode) {
+        deadline = window.setTimeout(() => {
+          if (!finish(controller)) return;
+          controller.abort();
+          setBrands([]);
+          setError("Workspace access could not be verified. Refresh to try again.");
+        }, 10000);
+      }
+
       try {
         const result = teamMode ? await api.listWorkspaceTeam(controller.signal) : await api.getBrands();
         if (controller.signal.aborted) return;
@@ -36,11 +55,7 @@ export function useBrands(enabled = true, { refreshMembership = false, accountId
           setError(err?.message || "Workspace directory could not be loaded.");
         }
       } finally {
-        pending = false;
-        if (!controller.signal.aborted) {
-          setLoadedAccountId(accountId);
-          setLoading(false);
-        }
+        if (!controller.signal.aborted) finish(controller);
       }
     }
 
@@ -55,7 +70,8 @@ export function useBrands(enabled = true, { refreshMembership = false, accountId
     if (watching) document.addEventListener("visibilitychange", refreshVisible);
 
     return () => {
-      controller.abort();
+      window.clearTimeout(deadline);
+      pending?.abort();
       if (watching) {
         window.clearInterval(timer);
         document.removeEventListener("visibilitychange", refreshVisible);

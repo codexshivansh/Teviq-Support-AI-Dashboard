@@ -377,7 +377,7 @@ export function Settings({ brandId, onBrandChange, workspaceRole }) {
         brandId={brandId}
         onBrandChange={onBrandChange}
       />
-      {workspaceTeamAvailable()
+      {workspaceTeamAvailable() && workspaceRole === "owner"
         && !isDemoSession && brandId && <WorkspaceTeamPanel key={brandId} brandId={brandId} />}
 
       {busy ? <LoadingState label="Loading brand settings" /> : null}
