@@ -8,6 +8,12 @@ import { WorkspaceInvitationHistory } from "./WorkspaceInvitationHistory";
 import { WorkspaceOwnershipTransfers } from "./WorkspaceOwnershipTransfers";
 
 const roles = { admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
+const roleDescriptions = {
+  admin: "Manages conversations, knowledge, AI settings and permitted analytics.",
+  manager: "Manages conversations, assignments, AI handoff and permitted analytics.",
+  agent: "Reads and replies to assigned conversations.",
+  viewer: "Reads Knowledge or Analytics when the owner explicitly allows access."
+};
 const permissions = { "knowledge.read": "Read knowledge", "analytics.read": "Read analytics" };
 const permissionLabel = (value) => value === true ? "Allow" : value === false ? "Deny" : "Role default";
 const field = "rounded-xl border border-line bg-transparent px-3 py-2 text-sm text-ink";
@@ -95,6 +101,7 @@ function WorkspaceTeamDetails({ brandId }) {
   const [token, setToken] = useState("");
   const [revision, setRevision] = useState(0);
   const [removingMemberId, setRemovingMemberId] = useState(null);
+  const membersHeading = useRef(null);
   const removeTrigger = useRef(null);
   const channel = useRef(null);
   const accessCheck = useRef(null);
@@ -167,7 +174,7 @@ function WorkspaceTeamDetails({ brandId }) {
     return () => check.abort();
   }, [brandId, revision]);
 
-  async function mutate(action, success) {
+  async function mutate(action, success, afterSuccess) {
     const allowedAt = authority.current;
     setBusy(true);
     setError("");
@@ -177,6 +184,7 @@ function WorkspaceTeamDetails({ brandId }) {
       const result = await action();
       if (allowedAt !== authority.current) return;
       if (result?.token) setToken(result.token);
+      afterSuccess?.();
       setNotice(result?.delivery === "queued" ? "Test invitation email queued." : success);
       setRevision(value => value + 1);
     } catch (failure) {
@@ -199,16 +207,30 @@ function WorkspaceTeamDetails({ brandId }) {
   const canSetOverrides = roster?.paidEntitlements?.customPermissions === true;
   const seatLimit = roster?.paidEntitlements?.seatLimit;
   const activeSeats = roster ? 1 + roster.members.filter(member => member.status === "active").length : 0;
+  const availableSeats = seatLimit ? Math.max(0, seatLimit - activeSeats - invites.length) : null;
+  const planName = roster?.paidEntitlements?.planName;
+
+  function cancelRemoval() {
+    setRemovingMemberId(null);
+    removeTrigger.current?.focus();
+  }
 
   return (
     <Card className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-ink">Workspace team</h2>
-          {roster && <p className="mt-1 text-sm text-muted">
-            {activeSeats} active · {invites.length} reserved
-            {seatLimit ? ` · ${Math.max(0, seatLimit - activeSeats - invites.length)} available of ${seatLimit}` : " · Paid seat allocation unavailable"}
-          </p>}
+          {roster && <>
+            {planName && <p className="mt-1 text-sm font-semibold text-ink">{planName} plan</p>}
+            <p className="mt-1 text-sm text-muted">
+              {activeSeats} active · {invites.length} reserved
+              {seatLimit ? ` · ${availableSeats} available of ${seatLimit}` : " · Paid seat allocation unavailable"}
+            </p>
+            {availableSeats === 0 && !loading && <p className="mt-2 max-w-md text-sm text-muted">
+              All seats are in use or reserved. Free a seat by suspending a member or revoking an unused invitation.
+              {" "}<a href="/billing" className="font-semibold text-ink underline underline-offset-2">Review plans and payment</a>
+            </p>}
+          </>}
         </div>
         {roster && <span className="text-sm font-semibold text-muted">Owner access</span>}
       </div>
@@ -240,10 +262,12 @@ function WorkspaceTeamDetails({ brandId }) {
           </label>
           <label className="grid gap-1 text-sm font-medium text-ink">
             Role
-            <select className={field} value={role} onChange={event => { setRole(event.target.value); setReadOverrides({}); }} disabled={loading || busy}>
+            <select aria-describedby="workspace-invitation-role-description" className={field} value={role}
+              onChange={event => { setRole(event.target.value); setReadOverrides({}); }} disabled={loading || busy}>
               {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          <p id="workspace-invitation-role-description" className="basis-full text-xs text-muted">{roleDescriptions[role]}</p>
           {canSetOverrides && role !== "agent" && <fieldset disabled={busy || loading} className="flex basis-full flex-wrap gap-3">
             <legend className="text-sm font-medium text-ink">Read access overrides</legend>
             {Object.entries(invitationReadPermissions).map(([permission, label]) => <label key={permission} className="grid gap-1 text-sm text-ink">
@@ -277,7 +301,7 @@ function WorkspaceTeamDetails({ brandId }) {
         </label>}
 
         <section className="space-y-3">
-          <h3 className="text-sm font-bold text-ink">Members</h3>
+          <h3 ref={membersHeading} tabIndex={-1} className="text-sm font-bold text-ink">Members</h3>
           {!roster.members.length && <p className="text-sm text-muted">You’re the only member.</p>}
           {roster.members.map(member => (
             <div key={member.userId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
@@ -301,18 +325,24 @@ function WorkspaceTeamDetails({ brandId }) {
                     setRemovingMemberId(member.userId);
                   }}>Remove</Button>
               </div>
-              {removingMemberId === member.userId && <fieldset className="w-full space-y-3 border-t border-line pt-3">
+              {removingMemberId === member.userId && <fieldset className="w-full min-w-0 space-y-3 border-t border-line pt-3"
+                onKeyDown={event => {
+                  if (event.key !== "Escape" || busy || loading) return;
+                  event.stopPropagation();
+                  cancelRemoval();
+                }}>
                 <legend className="font-semibold text-ink">Remove member access?</legend>
                 <p className="text-sm text-muted">Removal ends this membership and clears its conversation assignments. Conversation history stays in the workspace. Use Suspend if you may need to reactivate the membership.</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={busy || loading} autoFocus onClick={() => {
-                    setRemovingMemberId(null);
-                    removeTrigger.current?.focus();
-                  }}>Keep member</Button>
-                  <Button variant="danger" disabled={busy || loading} onClick={() => void mutate(async () => {
-                    await api.updateWorkspaceMember(brandId, member.userId, "status", "removed");
-                    setRemovingMemberId(null);
-                  }, "Member removed.")}>Confirm removal</Button>
+                  <Button variant="secondary" disabled={busy || loading} autoFocus onClick={cancelRemoval}>Keep member</Button>
+                  <Button variant="danger" aria-disabled={busy || loading} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+                    onClick={() => {
+                      if (busy || loading) return;
+                      void mutate(() => api.updateWorkspaceMember(brandId, member.userId, "status", "removed"), "Member removed.", () => {
+                        membersHeading.current?.focus();
+                        setRemovingMemberId(null);
+                      });
+                    }}>Confirm removal</Button>
                 </div>
               </fieldset>}
               {(canSetOverrides || Object.keys(member.permissionOverrides || {}).length > 0) &&
