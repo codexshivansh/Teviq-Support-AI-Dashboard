@@ -284,6 +284,8 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
   const [permissionScope, setPermissionScope] = useState(null);
   const permissionsOpener = useRef(null);
+  const grantsHeading = useRef(null);
+  const grantIdInput = useRef(null);
   const [page, setPage] = useState(null);
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -335,16 +337,17 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
       await api.revokePlatformWorkspaceScope(scopeId.trim());
       setScopeId("");
       reload();
+      grantsHeading.current?.focus();
     }, "Workspace access revoked.");
   }
 
   return (
     <Card className="space-y-4">
-      <h2 className="font-semibold text-ink">Workspace access grants</h2>
+      <h2 ref={grantsHeading} tabIndex={-1} className="font-semibold text-ink">Workspace access grants</h2>
       <form onSubmit={grant}>
         <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1">Staff member
-            <select required name="memberId" defaultValue="" className="rounded-lg border border-line bg-transparent p-2">
+            <select required name="memberId" defaultValue="" className="min-w-0 rounded-lg border border-line bg-transparent p-2">
               <option value="">Select a staff member</option>
               {members.filter(member => member.role !== "platform_owner" && member.status === "active")
                 .map(member => <option key={member.userId} value={member.userId}>{member.userId}</option>)}
@@ -381,7 +384,10 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
                   permissionsOpener.current = event.currentTarget;
                   setPermissionScope(grant.scopeId);
                 }}>Manage permissions</Button>
-              <Button disabled={busy} variant="secondary" onClick={() => setScopeId(grant.scopeId)}>Select for revocation</Button>
+              <Button disabled={busy} variant="secondary" onClick={() => {
+                setScopeId(grant.scopeId);
+                grantIdInput.current?.focus();
+              }}>Select for revocation</Button>
             </div>
           </div>
           {permissionScope === grant.scopeId &&
@@ -394,8 +400,8 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
       {page?.grants.length === 0 && <p>No current workspace grants.</p>}
       {page?.next && <Button disabled={busy} variant="secondary" onClick={more}>Load more grants</Button>}
       <form onSubmit={revoke} className="flex flex-wrap items-end gap-2 border-t border-line pt-4">
-        <label className="grid flex-1 gap-1">Grant ID
-          <input required disabled={busy} value={scopeId} maxLength={36} onChange={event => setScopeId(event.target.value)}
+        <label className="grid min-w-0 flex-1 gap-1">Grant ID
+          <input ref={grantIdInput} required disabled={busy} value={scopeId} maxLength={36} onChange={event => setScopeId(event.target.value)}
             className="rounded-lg border border-line bg-transparent p-2" />
         </label>
         <Button type="submit" variant="secondary" disabled={busy}>Revoke grant</Button>

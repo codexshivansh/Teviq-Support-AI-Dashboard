@@ -77,3 +77,59 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   assert.equal(await openSetup.count(), 0);
   assert.equal(setupReads, 2);
 });
+
+test("keyboard users can select and revoke a workspace grant at mobile width", { timeout: 15000 }, async t => {
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 700 } });
+  page.setDefaultTimeout(5000);
+  const scopeId = "62048d89-6ba8-401f-ae43-38e81faf7684";
+  const brandId = "workspace-" + "x".repeat(48);
+  const memberId = "user_fixture_012345678901234567890";
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
+  let revoked = false;
+  let revocations = 0;
+  await page.route("**/api/platform-team/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/api/platform-team")[1];
+    if (path === "/workspace-scopes/" + scopeId) {
+      assert.equal(request.method(), "DELETE");
+      revocations++;
+      revoked = true;
+      return route.fulfill({ status: 204 });
+    }
+    const data = {
+      "/me": { role: "platform_owner" },
+      "/owner-transfers": { transfers: [] },
+      "/workspaces": { workspaces: [] },
+      "/members": { members: [{ userId: memberId, role: "technical_admin", status: "active" }] },
+      "/workspace-scopes": { grants: revoked ? [] : [{ scopeId, brandId, memberId, expiresAt }] }
+    }[path] ?? { events: [], invitations: [], counts: {} };
+    return route.fulfill({ json: data });
+  });
+  await page.goto(new URL("/tests/fixtures/platform-workspace-scope.html", server.resolvedUrls.local[0]).href);
+  const choose = page.getByRole("button", { name: "Select for revocation", exact: true });
+  const input = page.getByLabel("Grant ID", { exact: true });
+  const revoke = page.getByRole("button", { name: "Revoke grant", exact: true });
+  const heading = page.getByRole("heading", { name: "Workspace access grants", exact: true });
+  const focused = locator => locator.evaluate(node => node === document.activeElement);
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await input.inputValue(), scopeId);
+  assert.ok(await focused(input), "Selection should focus the grant ID field");
+  assert.equal(revocations, 0);
+  await page.keyboard.press("Tab");
+  assert.ok(await focused(revoke));
+  await page.keyboard.press("Enter");
+  await page.getByText("No current workspace grants.", { exact: true }).waitFor();
+  assert.equal(revocations, 1);
+  assert.ok(await focused(heading), "The grants heading should retain focus after the selected row disappears");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+});
