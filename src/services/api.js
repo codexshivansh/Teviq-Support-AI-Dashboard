@@ -92,6 +92,13 @@ export const api = {
   platformWorkspaceSetup(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
   },
+  retryPlatformDelivery(brandId, eventId, reason) {
+    const workspace = encodeURIComponent(brandId);
+    const event = encodeURIComponent(eventId);
+    return request(`/api/platform-team/workspaces/${workspace}/delivery-review/${event}/retry`, {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ reason, confirmedNotDelivered: true })
+    });
+  },
   platformOwnerTransfers(signal) {
     return request("/api/platform-team/owner-transfers", { requiresAuth: true, signal });
   },

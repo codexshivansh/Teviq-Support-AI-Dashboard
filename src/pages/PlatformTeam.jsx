@@ -247,7 +247,68 @@ const subscriptionSupportLabels = {
   no_subscription: "No subscription on record"
 };
 
-function WorkspaceSetupStatus({ brandId, onClose }) {
+function PlatformDeliveryRetry({ workspace }) {
+  const [eventId, setEventId] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [failure, setFailure] = useState("");
+  const validId = /^[1-9][0-9]{0,18}$/.test(eventId) && BigInt(eventId) <= 9223372036854775807n;
+  const canSubmit = validId && reason.trim().length >= 10 && confirmed && !busy;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    setNotice("");
+    setFailure("");
+    try {
+      const result = await api.retryPlatformDelivery(workspace.brandId, eventId, reason.trim());
+      if (result.status !== "queued") throw new Error("Unexpected delivery retry state.");
+      setNotice(`Reply for event ${eventId} queued. Check provider history for delivery confirmation.`);
+      setEventId("");
+      setReason("");
+    } catch (error) {
+      setFailure(error.status === 409
+        ? "This event is no longer eligible for a retry. Check its latest status in Delivery review."
+        : error.status === 403 || error.status === 404
+          ? errorText(error)
+          : "Queueing could not be confirmed. Check Delivery review and provider history before trying again.");
+    } finally {
+      setConfirmed(false);
+      setBusy(false);
+    }
+  }
+
+  return <details className="rounded-xl border border-line p-3">
+    <summary className="cursor-pointer text-sm font-semibold text-ink">Retry a saved reply</summary>
+    <form onSubmit={submit} className="mt-3 space-y-3" aria-label="Retry a saved reply">
+      <p className="text-sm text-muted">Use the event ID shown in Delivery review for {workspace.name}.</p>
+      <label className="block text-sm text-ink">Delivery review event ID
+        <input className="mt-1 block w-full rounded-lg border border-line bg-transparent p-2"
+          value={eventId} onChange={event => {
+            setEventId(event.target.value.trim());
+            setConfirmed(false);
+          }} inputMode="numeric" maxLength={19} disabled={busy} required />
+      </label>
+      <label className="block text-sm text-ink">Reason for retry
+        <textarea className="mt-1 block w-full rounded-lg border border-line bg-transparent p-2"
+          value={reason} onChange={event => setReason(event.target.value)}
+          minLength={10} maxLength={1000} disabled={busy} required />
+      </label>
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={busy} />
+        I checked provider history and confirmed this reply was not delivered.
+      </label>
+      <Button type="submit" disabled={!canSubmit}>{busy ? "Queueing reply…" : "Queue reply retry"}</Button>
+      {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
+      {failure && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{failure}</p>}
+    </form>
+  </details>;
+}
+
+function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
   const [setup, setSetup] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -323,6 +384,8 @@ function WorkspaceSetupStatus({ brandId, onClose }) {
         <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
         <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
       </dl>}
+      {isPlatformOwner && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
+        <PlatformDeliveryRetry workspace={setup} />}
       <Button variant="secondary" onClick={() => {
         setSetup(null);
         setError("");
@@ -521,7 +584,8 @@ export function PlatformTeam({ onSignOut, billingReview }) {
       </Card>}
 
       {profile && selectedWorkspaceId && directory.items.some(item => item.brandId === selectedWorkspaceId) &&
-        <WorkspaceSetupStatus key={selectedWorkspaceId} brandId={selectedWorkspaceId} onClose={() => setSelectedWorkspaceId(null)} />}
+        <WorkspaceSetupStatus key={selectedWorkspaceId} brandId={selectedWorkspaceId}
+          isPlatformOwner={profile.role === "platform_owner"} onClose={() => setSelectedWorkspaceId(null)} />}
 
       {profile && (profile.role === "platform_owner" || transfers.length > 0) &&
         <Card className="space-y-3">
