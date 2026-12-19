@@ -158,6 +158,38 @@ function PlatformAudit() {
   );
 }
 
+function PlatformMemberMfa({ memberId, busy }) {
+  const [request, setRequest] = useState(0);
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    api.platformTeamMemberMfa(memberId, controller.signal).then(
+      response => {
+        if (!controller.signal.aborted) setResult({ enrolled: response.enrolled });
+      },
+      failure => {
+        if (!controller.signal.aborted) setResult({ error: failure.data?.error === "platform_reverification_required"
+          ? errorText(failure) : "MFA enrollment status is unavailable." });
+      }
+    );
+    return () => controller.abort();
+  }, [memberId, request]);
+
+  const checking = request > 0 && result === null;
+  return <div className="mt-1 space-y-1">
+    <Button variant="secondary" disabled={busy || checking} onClick={() => {
+      setResult(null);
+      setRequest(value => value + 1);
+    }}>{checking ? "Checking MFA…" : "Check MFA enrollment"}</Button>
+    {result?.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
+    {typeof result?.enrolled === "boolean" && <p role="status" className="text-sm text-muted">
+      {result.enrolled ? "MFA enrolled" : "MFA not enrolled"}
+    </p>}
+  </div>;
+}
+
 function WorkspaceScopePermissions({ grant, onClose }) {
   const heading = useRef(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -830,6 +862,7 @@ function PlatformTeamContent({ onSignOut, billingReview }) {
             <div className="min-w-0">
               <p className="break-all text-sm font-semibold text-ink">{member.userId}</p>
               <p className="text-sm capitalize text-muted">{roleNames[member.role]} · {member.status}</p>
+              {member.status !== "removed" && <PlatformMemberMfa key={member.status} memberId={member.userId} busy={busy} />}
             </div>
             {member.role !== "platform_owner" && member.status !== "removed" && <div className="flex flex-wrap items-center gap-2">
               <select aria-label={`Role for ${member.userId}`} value={member.role} disabled={busy}

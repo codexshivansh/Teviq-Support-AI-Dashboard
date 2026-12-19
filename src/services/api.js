@@ -168,6 +168,11 @@ export const api = {
   platformTeamMemberCounts(signal) {
     return request("/api/platform-team/member-counts", { requiresAuth: true, signal });
   },
+  platformTeamMemberMfa(memberId, signal) {
+    return request(`/api/platform-team/members/${encodeURIComponent(memberId)}/mfa`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
   platformTeamMembers(after, signal, filters) {
     if (!filters) return platformTeamPage("members", after, signal);
     const query = new URLSearchParams(filters);
