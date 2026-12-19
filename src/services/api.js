@@ -243,8 +243,8 @@ export const api = {
   workspaceMemberAudit(brandId, signal) {
     return workspaceTeamRequest(brandId, "member-audit", { signal });
   },
-  createWorkspaceInvitation(brandId, email, role, delivery = "manual") {
-    return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role, delivery } });
+  createWorkspaceInvitation(brandId, email, role, delivery = "manual", readOverrides) {
+    return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role, delivery, readOverrides } });
   },
   resendWorkspaceInvitation(brandId, invitationId, delivery = "manual") {
     return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}/resend`, { method: "POST", payload: { delivery } });

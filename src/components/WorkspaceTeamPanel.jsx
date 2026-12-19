@@ -18,6 +18,11 @@ const messages = {
   team_seat_limit_reached: "All seats are in use or reserved by pending invitations."
 };
 
+const invitationReadPermissions = {
+  "knowledge.read": "Knowledge",
+  "analytics.read": "Analytics"
+};
+
 function DowngradeRetention({ downgrade, members, disabled, onSave }) {
   const activeMembers = members.filter(member => member.status === "active");
   const [selection, setSelection] = useState(downgrade.retainedUserIds);
@@ -66,6 +71,7 @@ export function WorkspaceTeamPanel({ brandId }) {
   const canEmail = Boolean(emailTestRecipient) && email.trim().toLowerCase() === emailTestRecipient;
   const sendByEmail = canEmail && emailDelivery;
   const [role, setRole] = useState("agent");
+  const [readOverrides, setReadOverrides] = useState({});
   const [busy, setBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -147,7 +153,9 @@ export function WorkspaceTeamPanel({ brandId }) {
         <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
           event.preventDefault();
           void mutate(async () => {
-            const result = await api.createWorkspaceInvitation(brandId, email, role, sendByEmail ? "email" : "manual");
+            const result = await api.createWorkspaceInvitation(brandId, email, role, sendByEmail ? "email" : "manual",
+              canSetOverrides && role !== "agent" ? readOverrides : undefined);
+            setReadOverrides({});
             setEmailDelivery(false);
             setEmail("");
             return result;
@@ -160,10 +168,29 @@ export function WorkspaceTeamPanel({ brandId }) {
           </label>
           <label className="grid gap-1 text-sm font-medium text-ink">
             Role
-            <select className={field} value={role} onChange={event => setRole(event.target.value)} disabled={loading || busy}>
+            <select className={field} value={role} onChange={event => { setRole(event.target.value); setReadOverrides({}); }} disabled={loading || busy}>
               {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
+          {canSetOverrides && role !== "agent" && <fieldset disabled={busy || loading} className="flex basis-full flex-wrap gap-3">
+            <legend className="text-sm font-medium text-ink">Read access overrides</legend>
+            {Object.entries(invitationReadPermissions).map(([permission, label]) => <label key={permission} className="grid gap-1 text-sm text-ink">
+              {label}
+              <select className={field} value={String(readOverrides[permission] ?? "")} onChange={event => {
+                const value = event.target.value;
+                setReadOverrides(current => {
+                  const next = { ...current };
+                  if (value === "") delete next[permission];
+                  else next[permission] = value === "true";
+                  return next;
+                });
+              }}>
+                <option value="">Role default</option>
+                <option value="true">Allow read access</option>
+                <option value="false">Deny read access</option>
+              </select>
+            </label>)}
+          </fieldset>}
           {canEmail && <label className="flex items-center gap-2 py-2 text-sm text-ink">
             <input type="checkbox" checked={sendByEmail} onChange={event => setEmailDelivery(event.target.checked)} disabled={busy || loading} />
             Send test email
@@ -263,6 +290,10 @@ export function WorkspaceTeamPanel({ brandId }) {
               <div className="min-w-0">
                 <p className="break-all text-sm font-semibold text-ink">{invite.email}</p>
                 <p className="text-sm text-muted">{roles[invite.role]} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
+                {Object.entries(invitationReadPermissions).filter(([permission]) =>
+                  typeof invite.readOverrides?.[permission] === "boolean").map(([permission, label]) =>
+                    <p key={permission} className="text-sm text-muted">{label} read access {invite.readOverrides[permission] ? "allowed" : "denied"}</p>)}
+
                 {invite.emailDelivery && <p className="text-xs text-muted">{{
                   queued: "Test email queued", accepted: "Accepted by the email provider", needs_review: "Email delivery needs review"
                 }[invite.emailDelivery]}</p>}
