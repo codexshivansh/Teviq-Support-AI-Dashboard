@@ -92,6 +92,11 @@ export const api = {
   platformWorkspaceSetup(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
   },
+  platformSubscriptionFinance(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/subscription-finance`, {
+      requiresAuth: true, signal
+    });
+  },
   retryPlatformDelivery(brandId, eventId, reason) {
     const workspace = encodeURIComponent(brandId);
     const event = encodeURIComponent(eventId);

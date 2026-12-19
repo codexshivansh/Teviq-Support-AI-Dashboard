@@ -70,7 +70,8 @@ const workspacePermissionLabels = {
   inbox_review: "Inbox diagnostics",
   onboarding: "Onboarding confirmations",
   subscription_support: "Subscription support",
-  support_activity: "Support activity"
+  support_activity: "Support activity",
+  subscription_finance: "Subscription ledger"
 };
 
 const auditActions = {
@@ -81,6 +82,7 @@ const auditActions = {
   "platform.invitation.revoked": "Staff invitation revoked",
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.setup.read": "Workspace setup status viewed",
+  "workspace.financial_summary.read": "Workspace subscription ledger viewed",
   "workspace.scope.granted": "Workspace access granted",
   "workspace.scope.revoked": "Workspace access revoked",
   "workspace.permission.restricted": "Workspace read access restricted",
@@ -480,7 +482,80 @@ function PlatformDeliveryRetry({ workspace }) {
   </details>;
 }
 
-function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
+
+function formatLedgerPaise(paise) {
+  const negative = paise.startsWith("-");
+  const digits = (negative ? paise.slice(1) : paise).padStart(3, "0");
+  return rupees.format(`${negative ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`);
+}
+
+function WorkspaceSubscriptionLedger({ brandId }) {
+  const [open, setOpen] = useState(false);
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    let controller;
+    let timeout;
+    let refresh;
+    function load() {
+      const request = new AbortController();
+      controller = request;
+      setSummary(null);
+      setError("");
+      timeout = setTimeout(() => {
+        request.abort();
+        setError("Subscription ledger access could not be checked.");
+      }, 10000);
+      api.platformSubscriptionFinance(brandId, request.signal).then(result => {
+        if (request.signal.aborted) return;
+        setSummary(result);
+        refresh = setTimeout(load, 30000);
+      }).catch(failure => {
+        if (request.signal.aborted) return;
+        setError(failure.status === 403 ? "Subscription ledger access is unavailable for this workspace." : errorText(failure));
+      }).finally(() => clearTimeout(timeout));
+    }
+
+    load();
+    return () => {
+      controller?.abort();
+      clearTimeout(timeout);
+      clearTimeout(refresh);
+    };
+  }, [brandId, open, revision]);
+
+  if (!open) {
+    return <Button variant="secondary" onClick={() => setOpen(true)}>View subscription ledger</Button>;
+  }
+  return <section aria-label="Subscription ledger" className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold text-ink">Subscription ledger · Last 30 days</h3>
+      <Button variant="secondary" onClick={() => {
+        setSummary(null);
+        setError("");
+        setOpen(false);
+      }}>Hide subscription ledger</Button>
+    </div>
+    {!summary && !error && <p role="status" className="text-sm text-muted">Checking ledger access…</p>}
+    {error && <p role="alert" className="text-sm text-muted">{error}</p>}
+    {summary && <dl className="grid gap-2 text-sm sm:grid-cols-3">
+      <div><dt>Posted charges</dt><dd className="text-muted">{formatLedgerPaise(summary.chargesPaise)}</dd></div>
+      <div><dt>Recorded refunds</dt><dd className="text-muted">{formatLedgerPaise(summary.refundsPaise)}</dd></div>
+      <div><dt>Charges less refunds</dt><dd className="text-muted">{formatLedgerPaise(summary.netPostedPaise)}</dd></div>
+    </dl>}
+    {(summary || error) && <Button variant="secondary" onClick={() => {
+      setSummary(null);
+      setError("");
+      setRevision(value => value + 1);
+    }}>Refresh ledger totals</Button>}
+  </section>;
+}
+
+function WorkspaceSetupStatus({ brandId, onClose, role }) {
   const [setup, setSetup] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -593,7 +668,8 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
         <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
         <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
       </dl>}
-      {isPlatformOwner && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
+      {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceSubscriptionLedger brandId={brandId} />}
+      {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
     </>}
     {(setup || error) && <Button variant="secondary" onClick={() => {
@@ -851,7 +927,7 @@ function PlatformTeamContent({ onSignOut, billingReview, customerWorkspaceAvaila
 
       {profile && selectedWorkspaceId && directory.items.some(item => item.brandId === selectedWorkspaceId) &&
         <WorkspaceSetupStatus key={selectedWorkspaceId} brandId={selectedWorkspaceId}
-          isPlatformOwner={profile.role === "platform_owner"} onClose={() => setSelectedWorkspaceId(null)} />}
+          role={profile.role} onClose={() => setSelectedWorkspaceId(null)} />}
 
       {profile && (profile.role === "platform_owner" || transfers.length > 0) &&
         <Card className="space-y-3">

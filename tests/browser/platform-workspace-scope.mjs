@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function checkRevokedSetup(t, { role, setupDetails, visibleText }) {
+async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -25,6 +25,8 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText }) {
     };
   });
   let allowed = true;
+  let financeAllowed = true;
+  let financeReads = 0;
   let setupReads = 0;
   let includeWorkspace = true;
   const expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -44,6 +46,12 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText }) {
         ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true, ...setupDetails } }
         : { status: 403, json: { error: "workspace_access_denied" } };
     }
+    if (path.endsWith("/scope-qa/subscription-finance")) {
+      financeReads += 1;
+      response = allowed && financeAllowed
+        ? { json: finance }
+        : { status: 403, json: { error: "platform_access_denied" } };
+    }
     assert.ok(response, path);
     await route.fulfill({ ...response, headers: cors });
   });
@@ -56,9 +64,27 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText }) {
   if (role === "operations_manager") {
     await page.getByRole("region", { name: "Support activity" }).getByText("4", { exact: true }).waitFor();
   }
+  const ledger = page.getByRole("region", { name: "Subscription ledger", exact: true });
+  if (finance) {
+    assert.equal(financeReads, 0);
+    await page.getByRole("button", { name: "View subscription ledger", exact: true }).click();
+    await ledger.getByText("-₹150.00", { exact: true }).waitFor();
+    financeAllowed = false;
+    await ledger.getByRole("button", { name: "Refresh ledger totals", exact: true }).click();
+    await ledger.getByRole("alert").getByText("Subscription ledger access is unavailable for this workspace.").waitFor();
+    assert.equal(await ledger.getByText("-₹150.00", { exact: true }).count(), 0);
+    await status.waitFor();
+    financeAllowed = true;
+    await ledger.getByRole("button", { name: "Refresh ledger totals", exact: true }).click();
+    await ledger.getByText("-₹150.00", { exact: true }).waitFor();
+    assert.equal(financeReads, 3);
+  } else {
+    assert.equal(await page.getByRole("button", { name: "View subscription ledger", exact: true }).count(), 0);
+  }
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
+  assert.equal(await ledger.count(), 0);
   assert.equal(setupReads, 1);
   await page.evaluate(() => window.setTestVisibility("visible"));
   const openSetup = page.getByRole("button", { name: "View setup status" });
@@ -94,6 +120,17 @@ test("returning to a platform workspace clears revoked support activity", { time
     role: "operations_manager",
     setupDetails: { supportActivity: { conversations: 4, humanReplies: 2, escalatedTurns: 1 } },
     visibleText: "Support activity in the last 7 days"
+  })
+);
+
+test("restricted or revoked Platform access clears the subscription ledger", { timeout: 15000 }, t =>
+  checkRevokedSetup(t, {
+    role: "cofounder_admin",
+    setupDetails: { subscriptionSupport: "current_verified_paid_period" },
+    visibleText: "Installation confirmed",
+    finance: {
+      brandId: "scope-qa", currency: "INR", chargesPaise: "90000", refundsPaise: "105000", netPostedPaise: "-15000"
+    }
   })
 );
 
