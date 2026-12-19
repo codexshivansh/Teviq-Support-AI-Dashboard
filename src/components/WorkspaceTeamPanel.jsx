@@ -3,6 +3,7 @@ import { workspaceInvitationPath } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { WorkspaceInvitationHistory } from "./WorkspaceInvitationHistory";
 import { WorkspaceOwnershipTransfers } from "./WorkspaceOwnershipTransfers";
 
 const roles = { admin: "Admin", manager: "Manager", agent: "Support agent", viewer: "Viewer" };
@@ -316,6 +317,7 @@ export function WorkspaceTeamPanel({ brandId }) {
             );
           })}
         </section>
+        <WorkspaceInvitationHistory brandId={brandId} revision={revision} roles={roles} />
         <details className="rounded-xl border border-line px-3 py-2">
           <summary className="cursor-pointer text-sm font-semibold text-ink">Membership activity</summary>
           {audit.length ? <ul className="mt-3 space-y-3">

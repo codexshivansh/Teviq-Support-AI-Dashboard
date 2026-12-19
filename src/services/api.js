@@ -274,6 +274,10 @@ export const api = {
   workspaceMemberAudit(brandId, signal) {
     return workspaceTeamRequest(brandId, "member-audit", { signal });
   },
+  workspaceInvitationHistory(brandId, before, signal) {
+    const query = before ? "?" + new URLSearchParams({ before }) : "";
+    return workspaceTeamRequest(brandId, "invitation-history" + query, { signal });
+  },
   createWorkspaceInvitation(brandId, email, role, delivery = "manual", readOverrides) {
     return workspaceTeamRequest(brandId, "invitations", { method: "POST", payload: { email, role, delivery, readOverrides } });
   },
