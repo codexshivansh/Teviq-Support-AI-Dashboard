@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../services/api";
 import { Button } from "./Button";
 
@@ -21,6 +21,7 @@ export function WorkspaceInvitationHistory({ brandId, revision, roles }) {
   const [state, setState] = useState(empty);
   const request = useRef(null);
   const summary = useRef(null);
+  const panelId = useId();
   const focusEntry = useRef(null);
   const rows = useRef(new Map());
 
@@ -75,18 +76,20 @@ export function WorkspaceInvitationHistory({ brandId, revision, roles }) {
     };
   }, [brandId, open, revision]);
 
-  function toggle(event) {
-    const expanded = event.currentTarget.open;
-    if (!expanded) {
+  function toggle() {
+    if (open) {
       request.current?.abort();
       setState(empty);
     }
-    setOpen(expanded);
+    setOpen(!open);
   }
 
-  return <details className="rounded-xl border border-line px-3 py-2" onToggle={toggle}>
-    <summary ref={summary} className="cursor-pointer text-sm font-semibold text-ink">Invitation history</summary>
-    {open && <div className="mt-3 space-y-3">
+  return <section aria-label="Invitation history" className="rounded-xl border border-line px-3 py-2">
+    <button type="button" ref={summary} className="text-sm font-semibold text-ink"
+      aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={toggle}>
+      {open ? "Hide invitation history" : "Invitation history"}
+    </button>
+    {open && <div id={panelId} className="mt-3 space-y-3">
       {state.loading && <p role="status" className="text-sm text-muted">Loading invitation history…</p>}
       {state.error && <div className="space-y-2">
         <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{state.error}</p>
@@ -110,5 +113,5 @@ export function WorkspaceInvitationHistory({ brandId, revision, roles }) {
         Load older invitations
       </Button>}
     </div>}
-  </details>;
+  </section>;
 }
