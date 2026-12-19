@@ -3,6 +3,107 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
+test("Platform Owner keyboard removal refreshes revoked grants without losing focus", { timeout: 15000 }, async t => {
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 740 } });
+  page.setDefaultTimeout(5000);
+  const target = "user_fixture_RemovableStaff";
+  const peer = "user_fixture_IndependentStaff";
+  const grantId = "62048d89-6ba8-401f-ae43-38e81faf7684";
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
+  const grants = [
+    { scopeId: grantId, brandId: "first-assigned-workspace", memberId: target, expiresAt },
+    { scopeId: "82048d89-6ba8-401f-ae43-38e81faf7684", brandId: "second-assigned-workspace", memberId: target, expiresAt },
+    { scopeId: "92048d89-6ba8-401f-ae43-38e81faf7684", brandId: "independent-workspace", memberId: peer, expiresAt }
+  ];
+  const finishFirstRequest = Promise.withResolvers();
+  t.after(() => finishFirstRequest.resolve());
+  const removals = [];
+  let removed = false;
+  await page.route("**/api/platform-team/**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.split("/api/platform-team")[1];
+    if (path === "/members/" + target && request.method() === "PATCH") {
+      removals.push(request.postDataJSON());
+      if (removals.length === 1) {
+        await finishFirstRequest.promise;
+        return route.fulfill({ status: 403, json: { error: "platform_reverification_required" } });
+      }
+      removed = true;
+      return route.fulfill({ status: 204 });
+    }
+    const targetRow = { userId: target, role: "technical_admin", status: removed ? "removed" : "active" };
+    const data = {
+      "/me": { role: "platform_owner" },
+      "/owner-transfers": { transfers: [] },
+      "/workspaces": { workspaces: [] },
+      "/members": { members: [
+        { userId: "user_fixtureCurrentOwner", role: "platform_owner", status: "active" },
+        { userId: peer, role: "support_staff", status: "active" },
+        ...(removed && url.searchParams.get("status") === "active" ? [] : [targetRow])
+      ] },
+      "/member-counts": { active: removed ? 2 : 3, suspended: 0, removed: removed ? 1 : 0 },
+      "/workspace-scopes": { grants: removed ? grants.filter(grant => grant.memberId !== target) : grants }
+    }[path] ?? { events: [], invitations: [] };
+    return route.fulfill({ json: data });
+  });
+  await page.goto(new URL("/tests/fixtures/platform-workspace-scope.html", server.resolvedUrls.local[0]).href);
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: true });
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  const row = page.getByRole("listitem").filter({ has: page.getByText(target, { exact: true }) });
+  const scopeRow = workspace => page.getByRole("listitem").filter({ hasText: workspace });
+  const firstGrant = scopeRow("first-assigned-workspace");
+  const secondGrant = scopeRow("second-assigned-workspace");
+  const independentGrant = scopeRow("independent-workspace");
+  await button("Select for revocation", firstGrant).click();
+  const grantInput = page.getByLabel("Grant ID", { exact: true });
+  assert.equal(await grantInput.inputValue(), grantId);
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("active");
+  await button("Apply filters").press("Enter");
+  await button("Clear filters").waitFor();
+  const remove = button("Remove", row);
+  const confirmation = page.getByRole("group", { name: "Remove staff access?", exact: true });
+  const keep = button("Keep staff member", confirmation);
+  const confirm = button("Confirm removal", confirmation);
+  await remove.press("Enter");
+  assert.equal(await focused(keep), true);
+  await page.keyboard.press("Escape");
+  await confirmation.waitFor({ state: "detached" });
+  assert.equal(await focused(remove), true);
+  assert.deepEqual(removals, []);
+
+  await remove.press("Enter");
+  await page.keyboard.press("Tab");
+  assert.equal(await focused(confirm), true);
+  await page.keyboard.press("Enter");
+  await confirm.and(page.locator('[aria-disabled="true"]')).waitFor();
+  await page.keyboard.press("Enter");
+  finishFirstRequest.resolve();
+  await page.getByRole("alert").filter({ hasText: "Sign in again and complete multi-factor verification" }).waitFor();
+  assert.equal(await focused(confirm), true);
+  assert.deepEqual(removals, [{ status: "removed" }]);
+  await firstGrant.waitFor();
+
+  await page.keyboard.press("Enter");
+  await page.getByRole("status").filter({ hasText: "Staff access removed and workspace grants revoked." }).waitFor();
+  await row.waitFor({ state: "detached" });
+  await firstGrant.waitFor({ state: "detached" });
+  await secondGrant.waitFor({ state: "detached" });
+  await independentGrant.waitFor();
+  assert.equal(await grantInput.inputValue(), "");
+  assert.equal(await focused(page.getByRole("heading", { name: "Staff access", exact: true })), true);
+  assert.deepEqual(removals, [{ status: "removed" }, { status: "removed" }]);
+});
+
 async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },

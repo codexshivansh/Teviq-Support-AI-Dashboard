@@ -761,12 +761,15 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
   const [members, setMembers] = useState(emptyPage);
   const [filteredMembers, setFilteredMembers] = useState(null);
   const [countsRevision, setCountsRevision] = useState(0);
+  const [grantDirectoryRevision, setGrantDirectoryRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [confirmId, setConfirmId] = useState(null);
+  const staffHeading = useRef(null);
+  const removeOpener = useRef(null);
   const [transfers, setTransfers] = useState([]);
   const [recipientId, setRecipientId] = useState("");
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
@@ -912,6 +915,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
   }
 
   async function update(member, changes) {
+    if (busy) return;
     setBusy(true);
     setNotice("");
     setError("");
@@ -928,7 +932,13 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
             (!current.filters.status || item.status === current.filters.status))
       }));
       setCountsRevision(value => value + 1);
-      setNotice("Staff access updated.");
+      if (changes.status === "removed") {
+        setGrantDirectoryRevision(value => value + 1);
+        setNotice("Staff access removed and workspace grants revoked.");
+        staffHeading.current?.focus();
+      } else {
+        setNotice("Staff access updated.");
+      }
       setConfirmId(null);
     } catch (failure) {
       if (failure.status === 401 || (failure.status === 403 && failure.data?.error === "platform_access_denied")) {
@@ -938,6 +948,11 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
     } finally {
       setBusy(false);
     }
+  }
+
+  function cancelStaffRemoval() {
+    setConfirmId(null);
+    removeOpener.current?.focus();
   }
 
   async function transfer(action, message, reload = true) {
@@ -1055,9 +1070,10 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
         </Card>}
 
       {profile?.role === "platform_owner" &&
-        <WorkspaceScopeControls members={members.items} currentUserId={currentUserId} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
+        <WorkspaceScopeControls key={grantDirectoryRevision} members={members.items} currentUserId={currentUserId} busy={busy}
+          onAction={(action, message) => transfer(action, message, false)} />}
       {profile?.role === "platform_owner" && <Card className="space-y-3">
-        <h2 className="text-lg font-semibold text-ink">Staff access</h2>
+        <h2 ref={staffHeading} tabIndex={-1} className="text-lg font-semibold text-ink">Staff access</h2>
         <PlatformMemberCounts revision={countsRevision} />
         <form className="flex flex-wrap items-end gap-3" onSubmit={filterMembers}>
           <label className="grid gap-1 text-sm text-muted">User ID starts with
@@ -1100,11 +1116,26 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
               <Button variant="secondary" disabled={busy} onClick={() => void update(member, {
                 status: member.status === "active" ? "suspended" : "active"
               })}>{member.status === "active" ? "Suspend" : "Reactivate"}</Button>
-              {confirmId === member.userId ? <>
-                <Button variant="danger" disabled={busy} onClick={() => void update(member, { status: "removed" })}>Confirm removal</Button>
-                <Button variant="secondary" disabled={busy} onClick={() => setConfirmId(null)}>Cancel</Button>
-              </> : <Button variant="danger" disabled={busy} onClick={() => setConfirmId(member.userId)}>Remove</Button>}
+              <Button variant="danger" disabled={busy} aria-expanded={confirmId === member.userId}
+                onClick={event => {
+                  removeOpener.current = event.currentTarget;
+                  setConfirmId(member.userId);
+                }}>Remove</Button>
             </div>}
+            {confirmId === member.userId && <fieldset className="w-full min-w-0 space-y-3 border-t border-line pt-3"
+              onKeyDown={event => {
+                if (event.key !== "Escape" || busy) return;
+                event.stopPropagation();
+                cancelStaffRemoval();
+              }}>
+              <legend className="font-semibold text-ink">Remove staff access?</legend>
+              <p className="text-sm text-muted">This ends Platform access and revokes every workspace grant for this staff member.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" disabled={busy} autoFocus onClick={cancelStaffRemoval}>Keep staff member</Button>
+                <Button variant="danger" aria-disabled={busy} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+                  onClick={() => void update(member, { status: "removed" })}>Confirm removal</Button>
+              </div>
+            </fieldset>}
           </li>)}
         </ul>
         {(filteredMembers ?? members).next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
