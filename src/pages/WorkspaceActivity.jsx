@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { WorkspaceOwnershipTransfers } from "../components/WorkspaceOwnershipTransfers";
@@ -30,6 +30,8 @@ function summary(event) {
   }
 }
 
+const activityRowId = id => `workspace-activity-${id}`;
+
 export function WorkspaceActivity() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +39,8 @@ export function WorkspaceActivity() {
   const [error, setError] = useState("");
   const [request, setRequest] = useState({ after: null });
   const [next, setNext] = useState(null);
+  const [notice, setNotice] = useState("");
+  const focusAfterUpdate = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,11 +48,15 @@ export function WorkspaceActivity() {
     setError("");
     api.workspaceTeamActivity(controller.signal, request.after).then(result => {
       if (controller.signal.aborted) return;
+      if (request.trigger && result.activity.length) {
+        focusAfterUpdate.current = { id: result.activity[0].id, trigger: request.trigger };
+      }
       setEvents(current => request.after ? [...current, ...result.activity] : result.activity);
       setNext(result.next ?? null);
     }).catch(failure => {
       if (controller.signal.aborted) return;
-      if (request.after && failure.status === 404) setNext(null);
+      if ([401, 403].includes(failure.status)) setEvents([]);
+      if ([401, 403, 404].includes(failure.status)) setNext(null);
       setError("Team activity could not be loaded.");
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
@@ -56,16 +64,29 @@ export function WorkspaceActivity() {
     return () => controller.abort();
   }, [request]);
 
-  function loadActivity(after = null) {
+  useEffect(() => {
+    const focus = focusAfterUpdate.current;
+    if (!focus) return;
+    focusAfterUpdate.current = null;
+    // Keep a user's newer focus choice if they moved during the request.
+    if (document.activeElement === document.body || document.activeElement === focus.trigger) {
+      document.getElementById(activityRowId(focus.id))?.focus();
+    }
+  }, [events]);
+
+  function loadActivity(after = null, trigger = null) {
     setLoading(true);
-    setRequest({ after });
+    setRequest({ after, trigger });
   }
 
-  async function markRead(id) {
+  async function markRead(id, trigger) {
     setPending(id);
     setError("");
+    setNotice("");
     try {
       await api.markWorkspaceActivityRead(id);
+      focusAfterUpdate.current = { id, trigger };
+      setNotice("Update marked as read.");
       setEvents(current => current.map(event => event.id === id ? { ...event, read: true } : event));
     } catch {
       setError("This update could not be marked as read.");
@@ -81,6 +102,7 @@ export function WorkspaceActivity() {
         <a href="/" className="text-sm font-semibold text-ink underline">Back to dashboard</a>
       </header>
       <WorkspaceOwnershipTransfers onUpdated={() => loadActivity()} />
+      {notice && <p role="status" className="sr-only">{notice}</p>}
       {loading && <p className="text-sm text-muted" role="status">Loading activity…</p>}
       {error && <p className="text-sm text-rose-700 dark:text-rose-300" role="alert">{error}</p>}
       <Card>
@@ -88,18 +110,20 @@ export function WorkspaceActivity() {
         {error && !next && !loading && <Button variant="secondary" onClick={() => loadActivity()}>Refresh activity</Button>}
         <ul className="divide-y divide-line">
           {events.map(event => (
-            <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <div>
-                <p className="font-semibold text-ink">{event.workspaceName}</p>
-                <p className="text-sm text-ink">{summary(event)}</p>
+            <li key={event.id} id={activityRowId(event.id)} tabIndex={-1}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+              <div className="min-w-0 break-words">
+                <p id={`${activityRowId(event.id)}-name`} className="font-semibold text-ink">{event.workspaceName}</p>
+                <p id={`${activityRowId(event.id)}-summary`} className="text-sm text-ink">{summary(event)}</p>
                 <time className="text-xs text-muted" dateTime={event.occurredAt}>{new Date(event.occurredAt).toLocaleString()}</time>
               </div>
               {!event.read && <Button variant="secondary" disabled={pending !== null}
-                onClick={() => void markRead(event.id)}>{pending === event.id ? "Saving…" : "Mark as read"}</Button>}
+                aria-describedby={`${activityRowId(event.id)}-name ${activityRowId(event.id)}-summary`}
+                onClick={click => void markRead(event.id, click.currentTarget)}>{pending === event.id ? "Saving…" : "Mark as read"}</Button>}
             </li>
           ))}
         </ul>
-        {next && <Button variant="secondary" disabled={loading} onClick={() => loadActivity(next)}>
+        {next && <Button variant="secondary" disabled={loading} onClick={event => loadActivity(next, event.currentTarget)}>
           Load older activity
         </Button>}
       </Card>
