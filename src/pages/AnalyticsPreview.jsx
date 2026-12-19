@@ -208,7 +208,7 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const teamMode = Boolean(workspaceRole);
+  const teamMode = workspaceTeamAvailable();
 
   useEffect(() => {
     let request;
@@ -278,7 +278,7 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
         onBrandChange={onBrandChange}
       />
 
-      {(!teamMode || (!loading && !error && data)) &&
+      {(!teamMode || (workspaceRole && !loading && !error && data)) &&
         <AiTrialPanel key={brandId} brandId={brandId} isTeviqAdmin={!teamMode && isTeviqAdmin} teamMode={teamMode} />}
       {!loading && !error && data && workspaceTeamAvailable() && ["owner", "admin", "manager"].includes(workspaceRole) &&
         <WorkspaceTeamAnalytics key={brandId} brandId={brandId} />}
