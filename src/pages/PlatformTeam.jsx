@@ -415,45 +415,71 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
   useEffect(() => {
     let controller;
     let expiryTimer;
+    let requestTimer;
+    let refreshTimer;
     function checkExpiry(expiresAt) {
       const remaining = Date.parse(expiresAt) - Date.now();
       if (remaining > 0) {
         expiryTimer = setTimeout(() => checkExpiry(expiresAt), Math.min(remaining, 86400000));
         return;
       }
+      controller?.abort();
+      clearTimeout(requestTimer);
+      clearTimeout(refreshTimer);
       setSetup(null);
       setError("Workspace access expired.");
     }
 
-    function refreshVisibleSetup() {
+    function stopRequests() {
       controller?.abort();
       clearTimeout(expiryTimer);
-      setSetup(null);
-      setError("");
-      if (document.visibilityState !== "visible") return;
+      clearTimeout(requestTimer);
+      clearTimeout(refreshTimer);
+    }
 
+    function refresh() {
       const request = new AbortController();
       controller = request;
+      requestTimer = setTimeout(() => {
+        request.abort();
+        setSetup(null);
+        setError("Setup status could not be checked. Refresh to try again.");
+      }, 10000);
       api.platformWorkspaceSetup(brandId, request.signal).then(result => {
         if (request.signal.aborted) return;
+        clearTimeout(requestTimer);
+        clearTimeout(expiryTimer);
         const expiresAt = Date.parse(result.scopeExpiresAt);
         if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+          setSetup(null);
           setError("Workspace access expired.");
           return;
         }
+        setError("");
         setSetup(result);
         checkExpiry(result.scopeExpiresAt);
+        refreshTimer = setTimeout(refresh, 30000);
       }).catch(failure => {
-        if (!request.signal.aborted) setError(errorText(failure));
+        if (request.signal.aborted) return;
+        clearTimeout(requestTimer);
+        clearTimeout(expiryTimer);
+        setSetup(null);
+        setError(errorText(failure));
       });
+    }
+
+    function refreshVisibleSetup() {
+      stopRequests();
+      setSetup(null);
+      setError("");
+      if (document.visibilityState === "visible") refresh();
     }
 
     document.addEventListener("visibilitychange", refreshVisibleSetup);
     refreshVisibleSetup();
     return () => {
       document.removeEventListener("visibilitychange", refreshVisibleSetup);
-      controller?.abort();
-      clearTimeout(expiryTimer);
+      stopRequests();
     };
   }, [brandId, revision]);
 
@@ -485,12 +511,12 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
       </dl>}
       {isPlatformOwner && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
-      <Button variant="secondary" onClick={() => {
-        setSetup(null);
-        setError("");
-        setRevision(value => value + 1);
-      }}>Refresh setup status</Button>
     </>}
+    {(setup || error) && <Button variant="secondary" onClick={() => {
+      setSetup(null);
+      setError("");
+      setRevision(value => value + 1);
+    }}>Refresh setup status</Button>}
   </Card>;
 }
 
