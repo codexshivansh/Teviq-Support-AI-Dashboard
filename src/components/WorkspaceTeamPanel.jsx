@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { workspaceInvitationPath } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 import { Button } from "./Button";
@@ -63,6 +64,19 @@ function DowngradeRetention({ downgrade, members, disabled, onSave }) {
 }
 
 export function WorkspaceTeamPanel({ brandId }) {
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    function updateVisibility() {
+      setVisible(document.visibilityState === "visible");
+    }
+    document.addEventListener("visibilitychange", updateVisibility);
+    updateVisibility();
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, []);
+  return visible ? <WorkspaceTeamDetails key={brandId} brandId={brandId} /> : null;
+}
+
+function WorkspaceTeamDetails({ brandId }) {
   const [roster, setRoster] = useState(null);
   const [invites, setInvites] = useState([]);
   const [audit, setAudit] = useState([]);
@@ -82,44 +96,101 @@ export function WorkspaceTeamPanel({ brandId }) {
   const [revision, setRevision] = useState(0);
   const [removingMemberId, setRemovingMemberId] = useState(null);
   const removeTrigger = useRef(null);
+  const channel = useRef(null);
+  const accessCheck = useRef(null);
+  const authority = useRef(0);
+
+  function clearOwnerData() {
+    authority.current += 1;
+    accessCheck.current?.abort();
+    setRoster(null);
+    setInvites([]);
+    setAudit([]);
+    setEmail("");
+    setEmailTestRecipient("");
+    setEmailDelivery(false);
+    setReadOverrides({});
+    setRemovingMemberId(null);
+    setToken("");
+    setNotice("");
+    setBusy(false);
+  }
 
   useEffect(() => {
-    const controller = new AbortController();
+    if (typeof BroadcastChannel !== "function") return;
+    const connection = new BroadcastChannel("teviq:workspace-team-owner-access");
+    channel.current = connection;
+    function recheck(event) {
+      if (event.data?.brandId !== brandId) return;
+      clearOwnerData();
+      setLoading(true);
+      setError("");
+      setRevision(value => value + 1);
+    }
+    connection.addEventListener("message", recheck);
+    return () => {
+      connection.removeEventListener("message", recheck);
+      connection.close();
+      channel.current = null;
+    };
+  }, [brandId]);
+
+  useEffect(() => {
+    const check = startWorkspaceAccessCheck(() => {
+      clearOwnerData();
+      setLoading(false);
+      setError("Workspace team access could not be verified.");
+    });
+    accessCheck.current = check;
     setLoading(true);
     Promise.all([
-      api.workspaceTeamMembers(brandId, controller.signal),
-      api.workspaceTeamInvitations(brandId, controller.signal),
-      api.workspaceMemberAudit(brandId, controller.signal)
+      api.workspaceTeamMembers(brandId, check.signal),
+      api.workspaceTeamInvitations(brandId, check.signal),
+      api.workspaceMemberAudit(brandId, check.signal)
     ]).then(([members, invitations, activity]) => {
-      if (controller.signal.aborted) return;
+      if (check.signal.aborted) return;
       setRoster(members);
       setInvites(invitations.invitations);
       setEmailTestRecipient(invitations.emailTestRecipient || "");
       setAudit(activity.events);
+      setHidden(false);
     }).catch((failure) => {
-      if (controller.signal.aborted) return;
-      if (failure.status === 403 || failure.status === 404) setHidden(true);
+      if (check.signal.aborted) return;
+      clearOwnerData();
+      setLoading(false);
+      if ([401, 403, 404].includes(failure.status)) setHidden(true);
       else setError("Team details could not be loaded.");
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      check.finish();
+      if (!check.signal.aborted) setLoading(false);
     });
-    return () => controller.abort();
+    return () => check.abort();
   }, [brandId, revision]);
 
   async function mutate(action, success) {
+    const allowedAt = authority.current;
     setBusy(true);
     setError("");
     setNotice("");
     setToken("");
     try {
       const result = await action();
+      if (allowedAt !== authority.current) return;
       if (result?.token) setToken(result.token);
       setNotice(result?.delivery === "queued" ? "Test invitation email queued." : success);
       setRevision(value => value + 1);
     } catch (failure) {
-      setError(messages[failure.data?.error] || "This change could not be completed.");
+      if (allowedAt !== authority.current) return;
+      if (failure.status === 401 || failure.data?.error === "workspace_access_denied") {
+        clearOwnerData();
+        setHidden(true);
+        channel.current?.postMessage({ brandId });
+      } else {
+        setError(messages[failure.data?.error] || "This change could not be completed.");
+        if (failure.status === 403) setRevision(value => value + 1);
+      }
     } finally {
-      setBusy(false);
+      if (allowedAt === authority.current) setBusy(false);
     }
   }
 
