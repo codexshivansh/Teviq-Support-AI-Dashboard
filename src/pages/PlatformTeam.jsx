@@ -549,6 +549,19 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
 }
 
 export function PlatformTeam({ onSignOut, billingReview }) {
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const checkVisibility = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", checkVisibility);
+    checkVisibility();
+    return () => document.removeEventListener("visibilitychange", checkVisibility);
+  }, []);
+
+  if (!visible && !billingReview) return null;
+  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview} />;
+}
+
+function PlatformTeamContent({ onSignOut, billingReview }) {
   const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
