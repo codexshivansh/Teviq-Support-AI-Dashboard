@@ -24,6 +24,7 @@ import { LoadingState, ErrorState, EmptyState } from "../components/States";
 import { WorkspaceTeamAnalytics } from "../components/WorkspaceTeamAnalytics";
 import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { api } from "../services/api";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 
 function EmptyMetricValue() {
   return <span className="text-xl text-slate-500">No data yet</span>;
@@ -220,7 +221,12 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
       if (teamMode && document.visibilityState !== "visible") return;
       if (!teamMode && request) return;
       request?.abort();
-      const controller = new AbortController();
+      const controller = teamMode ? startWorkspaceAccessCheck(() => {
+        request = null;
+        setData(null);
+        setError("Analytics access could not be checked.");
+        setLoading(false);
+      }) : new AbortController();
       request = controller;
       if (foreground) setLoading(true);
 
@@ -235,6 +241,7 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
           ? "You do not have access to this workspace’s Analytics."
           : failure.message);
       }).finally(() => {
+        controller.finish?.();
         if (!controller.signal.aborted) {
           request = null;
           setLoading(false);

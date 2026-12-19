@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("Knowledge readers can view documents, policies and FAQs without write controls", { timeout: 15000 }, async t => {
+test("Knowledge enforces read-only roles and hides content on denial or access timeout", { timeout: 15000 }, async t => {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -17,6 +17,8 @@ test("Knowledge readers can view documents, policies and FAQs without write cont
   page.setDefaultTimeout(5000);
   let writes = 0;
   let denied = false;
+  let stall;
+  await page.clock.install();
   const releaseDenied = Promise.withResolvers();
   await page.route("**/api/knowledge/fixture/**", async route => {
     const request = route.request();
@@ -26,6 +28,12 @@ test("Knowledge readers can view documents, policies and FAQs without write cont
     }
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/access")) {
+      if (stall) {
+        const current = stall;
+        current.started.resolve();
+        await current.release.promise;
+        return route.fulfill({ status: 204 });
+      }
       if (!denied) return route.fulfill({ status: 204 });
       await releaseDenied.promise;
       return route.fulfill({ status: 403, json: {} });
@@ -84,5 +92,21 @@ test("Knowledge readers can view documents, policies and FAQs without write cont
   await page.getByText("You do not have access to this workspace’s Knowledge.", { exact: true }).waitFor();
   assert.equal(await page.locator("textarea").count(), 0);
   assert.equal(await page.getByText("Fixture document", { exact: true }).count(), 0);
+  denied = false;
+  await page.reload();
+  await page.getByText("Fixture document", { exact: true }).waitFor();
+  stall = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+  try {
+    await page.clock.fastForward(30001);
+    await stall.started.promise;
+    await page.clock.fastForward(10001);
+    await page.getByText("Knowledge access could not be checked.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Fixture document", { exact: true }).count(), 0);
+  } finally {
+    stall.release.resolve();
+    stall = null;
+  }
+  await page.getByRole("button", { name: "Check access again" }).click();
+  await page.getByText("Fixture document", { exact: true }).waitFor();
   assert.equal(writes, 0);
 });

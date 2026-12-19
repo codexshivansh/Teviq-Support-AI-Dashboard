@@ -18,6 +18,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Card, MetricCard } from "../components/Card";
 import { ErrorState, LoadingState } from "../components/States";
 import { api } from "../services/api";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { getBrand } from "../data/brands";
 import { getSetupCompletion } from "../lib/setupProgress";
 
@@ -143,7 +144,13 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
       if (teamMode && document.visibilityState !== "visible") return;
       if (!teamMode && request) return;
       request?.abort();
-      const controller = new AbortController();
+      const controller = teamMode ? startWorkspaceAccessCheck(() => {
+        request = null;
+        setAnalytics(null);
+        setKnowledge(null);
+        setError("Overview access could not be checked.");
+        setLoading(false);
+      }) : new AbortController();
       request = controller;
       if (foreground) {
         setLoading(true);
@@ -153,6 +160,7 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
       const readings = [api.getAnalytics(brandId, 30, controller.signal)];
       if (includeKnowledge) readings.push(api.getKnowledgeDocuments(brandId, controller.signal));
       const [analyticsReading, knowledgeReading] = await Promise.allSettled(readings);
+      controller.finish?.();
       if (controller.signal.aborted) return;
 
       if (analyticsReading.status === "fulfilled") setAnalytics(analyticsReading.value);
@@ -160,11 +168,11 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
       if (knowledgeReading?.status === "fulfilled") setKnowledge(knowledgeReading.value);
       else if (teamMode && includeKnowledge) setKnowledge(null);
 
-      if (foreground) {
+      if (foreground || teamMode) {
         const unavailable = [analyticsReading, knowledgeReading].find(reading =>
           reading?.status === "rejected" && (!teamMode || ![401, 403].includes(reading.reason?.status))
         );
-        if (unavailable) setError(unavailable.reason?.message || "Overview could not be loaded.");
+        setError(unavailable ? unavailable.reason?.message || "Overview could not be loaded." : "");
       }
       setLoading(false);
       request = null;

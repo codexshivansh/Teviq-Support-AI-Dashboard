@@ -15,6 +15,7 @@ import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import { api } from "../services/api";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 
 const TABS = [
   { id: "documents", label: "Documents", icon: FileText },
@@ -499,7 +500,11 @@ function WorkspaceKnowledge(props) {
     function recheck() {
       if (document.visibilityState !== "visible") return;
       request?.abort();
-      const controller = new AbortController();
+      const controller = startWorkspaceAccessCheck(() => {
+        setGranted(false);
+        setError("Knowledge access could not be checked.");
+        setChecking(false);
+      });
       request = controller;
       api.checkWorkspaceKnowledgeAccess(brandId, controller.signal).then(() => {
         if (controller.signal.aborted) return;
@@ -513,7 +518,7 @@ function WorkspaceKnowledge(props) {
           ? "You do not have access to this workspace’s Knowledge."
           : "Knowledge access could not be checked.");
         setChecking(false);
-      });
+      }).finally(controller.finish);
     }
 
     function handleVisibilityChange() {
