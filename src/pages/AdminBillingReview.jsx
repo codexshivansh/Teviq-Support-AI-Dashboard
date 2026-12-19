@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { WalletAutoTopupRefundReview } from '../components/WalletAutoTopupRefundReview';
+import { useVisibleTab } from '../hooks/useVisibleTab';
 import { billingTestAvailable } from '../lib/billingTest';
+import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 
 const REASONS = {
   manual_payment_review: 'Payment needs manual review',
@@ -303,71 +305,132 @@ function WalletRechargeReview({ issue, onRecovered }) {
   </article>;
 }
 
+const emptyBillingScan = { loading: true, issues: [], walletMandateClosures: null, scanned: 0, truncated: false, error: '' };
+const emptyWalletScan = { loading: true, issues: [], truncated: false, error: '' };
+const emptyUpgradeScan = { loading: true, issues: [], truncated: false, error: false };
+const emptyRechargeLookup = { loading: false, recharge: null, error: '' };
+const reviewReadTimeoutMs = 15000;
+
 export function AdminBillingReview({ isTeviqAdmin }) {
-  const testBillingEnabled = billingTestAvailable();
-  const [state, setState] = useState({ loading: true, issues: [], walletMandateClosures: null, scanned: 0, truncated: false, error: '' });
-  const [walletState, setWalletState] = useState({ loading: true, issues: [], truncated: false, error: '' });
-  const [upgradeState, setUpgradeState] = useState({ loading: true, issues: [], truncated: false, error: false });
+  const visibleRevision = useVisibleTab();
+
+  if (!isTeviqAdmin) return <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">Admin access required.</p>;
+  if (!billingTestAvailable()) return <p role="status" className="rounded-2xl border border-line bg-white p-5 text-ink">The billing review queue is available only in the isolated test billing environment.</p>;
+  return visibleRevision === null ? null : <BillingReviewQueue key={visibleRevision} />;
+}
+
+function BillingReviewQueue() {
+  const [state, setState] = useState(emptyBillingScan);
+  const [walletState, setWalletState] = useState(emptyWalletScan);
+  const [upgradeState, setUpgradeState] = useState(emptyUpgradeScan);
   const [reference, setReference] = useState('');
-  const [lookup, setLookup] = useState({ loading: false, recharge: null, error: '' });
-  const readGeneration = useRef(0);
-  const load = useCallback(async () => {
-    const generation = ++readGeneration.current;
-    setState({ loading: true, issues: [], walletMandateClosures: null, scanned: 0, truncated: false, error: '' });
-    setWalletState({ loading: true, issues: [], truncated: false, error: '' });
-    setUpgradeState({ loading: true, issues: [], truncated: false, error: false });
-    setLookup({ loading: false, recharge: null, error: '' });
-    const [billing, wallet, upgrades] = await Promise.allSettled([
-      api.adminBillingIssues(), api.adminWalletRechargeIssues(), api.adminUpgradeReviews()
-    ]);
-    if (generation !== readGeneration.current) return;
-    if (billing.status === 'fulfilled') {
-      setState({ loading: false, issues: billing.value.issues || [], walletMandateClosures: billing.value.walletMandateClosures || null,
-        scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
-    }
-    else setState(current => ({ ...current, loading: false, error: billing.reason?.message || 'Request failed' }));
-    if (wallet.status === 'fulfilled') setWalletState({ loading: false, issues: wallet.value.issues || [], truncated: Boolean(wallet.value.truncated), error: '' });
-    else setWalletState(current => ({ ...current, loading: false, error: wallet.reason?.message || 'Request failed' }));
-    if (upgrades.status === 'fulfilled') {
-      setUpgradeState({ loading: false, issues: upgrades.value.reviews, truncated: upgrades.value.truncated, error: false });
-    } else {
-      setUpgradeState(current => ({ ...current, loading: false, error: true }));
-    }
+  const [lookup, setLookup] = useState(emptyRechargeLookup);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const scanRequest = useRef(null);
+  const lookupRequest = useRef(null);
+  const canRefreshAfterAction = useRef(false);
+
+  const denyAccess = useCallback(() => {
+    canRefreshAfterAction.current = false;
+    scanRequest.current?.abort();
+    lookupRequest.current?.abort();
+    setState(emptyBillingScan);
+    setWalletState(emptyWalletScan);
+    setUpgradeState(emptyUpgradeScan);
+    setLookup(emptyRechargeLookup);
+    setReference('');
+    setAccessDenied(true);
   }, []);
+
+  const load = useCallback(async () => {
+    canRefreshAfterAction.current = true;
+    scanRequest.current?.abort();
+    lookupRequest.current?.abort();
+    setAccessDenied(false);
+    setState(emptyBillingScan);
+    setWalletState(emptyWalletScan);
+    setUpgradeState(emptyUpgradeScan);
+    setLookup(emptyRechargeLookup);
+
+    const timeout = 'The request timed out. Refresh to try again.';
+    const request = startWorkspaceAccessCheck(() => {
+      setState(current => current.loading ? { ...current, loading: false, error: timeout } : current);
+      setWalletState(current => current.loading ? { ...current, loading: false, error: timeout } : current);
+      setUpgradeState(current => current.loading ? { ...current, loading: false, error: true } : current);
+    }, reviewReadTimeoutMs);
+    scanRequest.current = request;
+
+    function read(promise, onResult, onError) {
+      return promise.then(result => {
+        if (!request.signal.aborted) onResult(result);
+      }).catch(error => {
+        if (request.signal.aborted) return;
+        if (error.status === 401 || error.status === 403) denyAccess();
+        else onError(error);
+      });
+    }
+
+    await Promise.all([
+      read(api.adminBillingIssues(request.signal), billing => setState({
+        loading: false, issues: billing.issues || [], walletMandateClosures: billing.walletMandateClosures || null,
+        scanned: billing.scanned || 0, truncated: Boolean(billing.truncated), error: ''
+      }), error => setState({ ...emptyBillingScan, loading: false, error: error.message || 'Request failed' })),
+      read(api.adminWalletRechargeIssues(request.signal), wallet => setWalletState({
+        loading: false, issues: wallet.issues || [], truncated: Boolean(wallet.truncated), error: ''
+      }), error => setWalletState({ ...emptyWalletScan, loading: false, error: error.message || 'Request failed' })),
+      read(api.adminUpgradeReviews(request.signal), upgrades => setUpgradeState({
+        loading: false, issues: upgrades.reviews || [], truncated: upgrades.truncated, error: false
+      }), () => setUpgradeState({ ...emptyUpgradeScan, loading: false, error: true }))
+    ]);
+    request.finish();
+  }, [denyAccess]);
 
   async function findRecharge(event) {
     event.preventDefault();
     const value = reference.trim();
     if (!value || lookup.loading) return;
-    const generation = readGeneration.current;
-    setLookup({ loading: true, recharge: null, error: '' });
+    setLookup({ ...emptyRechargeLookup, loading: true });
+    const request = startWorkspaceAccessCheck(() => {
+      setLookup({ ...emptyRechargeLookup, error: 'The recharge lookup timed out. Try again.' });
+    }, reviewReadTimeoutMs);
+    lookupRequest.current = request;
     try {
-      const { recharge } = await api.adminFindWalletRecharge(value);
-      if (generation === readGeneration.current) setLookup({ loading: false, recharge, error: '' });
+      const { recharge } = await api.adminFindWalletRecharge(value, request.signal);
+      if (!request.signal.aborted) setLookup({ ...emptyRechargeLookup, recharge });
     } catch (error) {
-      if (generation !== readGeneration.current) return;
+      if (request.signal.aborted) return;
+      if (error.status === 401 || error.status === 403) {
+        denyAccess();
+        return;
+      }
       const message = error.status === 404 ? 'No matching recharge is available in the test workspace.'
         : error.status === 400 ? 'Enter the full recharge ID or Razorpay payment ID.'
           : 'Could not look up the recharge. Try again.';
-      setLookup({ loading: false, recharge: null, error: message });
+      setLookup({ ...emptyRechargeLookup, error: message });
+    } finally {
+      request.finish();
     }
   }
 
   useEffect(() => {
-    if (!isTeviqAdmin || !testBillingEnabled) return;
-    const refreshVisible = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
-    refreshVisible();
-    document.addEventListener('visibilitychange', refreshVisible);
+    void load();
     return () => {
-      readGeneration.current += 1;
-      document.removeEventListener('visibilitychange', refreshVisible);
+      canRefreshAfterAction.current = false;
+      scanRequest.current?.abort();
+      lookupRequest.current?.abort();
     };
-  }, [isTeviqAdmin, testBillingEnabled, load]);
+  }, [load]);
 
-  if (!isTeviqAdmin) return <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">Admin access required.</p>;
-  if (!testBillingEnabled) return <p role="status" className="rounded-2xl border border-line bg-white p-5 text-ink">The billing review queue is available only in the isolated test billing environment.</p>;
+  if (accessDenied) return <section className="space-y-3">
+    <p role="alert">Billing review access is unavailable for this session.</p>
+    <button type="button" onClick={load} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold">
+      Check billing review access again
+    </button>
+  </section>;
+
+  function refreshAfterRecovery() {
+    if (canRefreshAfterAction.current && document.visibilityState === 'visible') void load();
+  }
 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -442,13 +505,13 @@ export function AdminBillingReview({ isTeviqAdmin }) {
         </div>
       </form>
       {lookup.error && <p role="alert" className="text-sm text-rose-700">{lookup.error}</p>}
-      {lookup.recharge && <WalletRechargeReview key={lookup.recharge.rechargeId} issue={lookup.recharge} onRecovered={load} />}
+      {lookup.recharge && <WalletRechargeReview key={lookup.recharge.rechargeId} issue={lookup.recharge} onRecovered={refreshAfterRecovery} />}
       {walletState.loading ? <p role="status" className="text-sm text-muted">Checking wallet recharges…</p> : null}
       {walletState.error ? <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Could not load wallet recharge issues: {walletState.error}</p> : null}
       {walletState.truncated ? <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Wallet queue reached its scan limit. This list may be incomplete.</p> : null}
       {!walletState.loading && !walletState.error && walletState.issues.length === 0 ? <p className="rounded-2xl border border-line bg-white p-5 text-sm text-ink">No wallet recharge exceptions found.</p> : null}
       {walletState.issues.filter(issue => issue.rechargeId !== lookup.recharge?.rechargeId).map(issue =>
-        <WalletRechargeReview key={issue.rechargeId} issue={issue} onRecovered={load} />)}
+        <WalletRechargeReview key={issue.rechargeId} issue={issue} onRecovered={refreshAfterRecovery} />)}
     </section>
     <WalletAutoTopupRefundReview />
   </section>;

@@ -3,7 +3,9 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
+import { useVisibleTab } from "../hooks/useVisibleTab";
 import { formatWalletCredit } from "../lib/formatWalletCredit";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { api } from "../services/api";
 
 const shopifyStatusLabels = {
@@ -746,16 +748,9 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
 }
 
 export function PlatformTeam({ onSignOut, billingReview, currentUserId, customerWorkspaceAvailable = false }) {
-  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
-  useEffect(() => {
-    const checkVisibility = () => setVisible(document.visibilityState === "visible");
-    document.addEventListener("visibilitychange", checkVisibility);
-    checkVisibility();
-    return () => document.removeEventListener("visibilitychange", checkVisibility);
-  }, []);
-
-  if (!visible && !billingReview) return null;
-  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview} currentUserId={currentUserId}
+  const visibleRevision = useVisibleTab();
+  if (visibleRevision === null) return null;
+  return <PlatformTeamContent key={visibleRevision} onSignOut={onSignOut} billingReview={billingReview} currentUserId={currentUserId}
     customerWorkspaceAvailable={customerWorkspaceAvailable} />;
 }
 
@@ -777,7 +772,10 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = startWorkspaceAccessCheck(() => {
+      setError("Platform access could not be verified.");
+      setLoading(false);
+    });
     async function load() {
       setLoading(true);
       setProfile(null);
@@ -802,6 +800,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
       } catch (failure) {
         if (!controller.signal.aborted) setError(errorText(failure));
       } finally {
+        controller.finish();
         if (!controller.signal.aborted) setLoading(false);
       }
     }
@@ -970,6 +969,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
         </header>
         {loading && <p role="status">Checking platform access…</p>}
         {error && <p role="alert">{error}</p>}
+        {!loading && !profile && <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Check access again</Button>}
         {profile && (profile.role === "platform_owner" ? billingReview : <p role="alert">Platform owner access is required.</p>)}
       </main>
     );

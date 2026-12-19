@@ -360,8 +360,8 @@ export const api = {
   planAccess(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/access`, { requiresAuth: true }); },
   startSubscription(brandId, planId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion }) }); },
   subscriptionAction(brandId, action, body) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/${action}`, { requiresAuth: true, method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); },
-  adminBillingIssues() { return request('/api/admin/billing/issues', { requiresAuth: true }); },
-  adminUpgradeReviews() { return request('/api/admin/billing/upgrade-reviews', { requiresAuth: true, cache: 'no-store' }); },
+  adminBillingIssues(signal) { return request('/api/admin/billing/issues', { requiresAuth: true, cache: 'no-store', signal }); },
+  adminUpgradeReviews(signal) { return request('/api/admin/billing/upgrade-reviews', { requiresAuth: true, cache: 'no-store', signal }); },
   adminUpgradeEvidence(quoteId) {
     return request(`/api/admin/billing/upgrade-reviews/${encodeURIComponent(quoteId)}`, { requiresAuth: true, cache: 'no-store' });
   },
@@ -375,10 +375,10 @@ export const api = {
       requiresAuth: true, method: 'POST', cache: 'no-store'
     });
   },
-  adminWalletRechargeIssues() { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true }); },
-  adminFindWalletRecharge(reference) {
+  adminWalletRechargeIssues(signal) { return request('/api/admin/billing/wallet-recharge-issues', { requiresAuth: true, cache: 'no-store', signal }); },
+  adminFindWalletRecharge(reference, signal) {
     return request(`/api/admin/billing/wallet-recharge-issues/lookup?reference=${encodeURIComponent(reference)}`, {
-      requiresAuth: true, cache: 'no-store'
+      requiresAuth: true, cache: 'no-store', signal
     });
   },
   adminWalletRefundEvidence(rechargeId) {

@@ -1,9 +1,9 @@
-export function startWorkspaceAccessCheck(onTimeout) {
+export function startWorkspaceAccessCheck(onTimeout, timeoutMs = 10000) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => {
     controller.abort();
     onTimeout();
-  }, 10000);
+  }, timeoutMs);
 
   const finish = () => window.clearTimeout(timeout);
   controller.signal.addEventListener("abort", finish, { once: true });

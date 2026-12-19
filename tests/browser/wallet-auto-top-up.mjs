@@ -12,6 +12,161 @@ const quote = {
   consentVersion:'wallet-auto-topup-v1',registrationAmountPaise:100,mandateDurationDays:90
 };
 
+const operatorHeaders = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
+  'access-control-allow-methods':'GET,OPTIONS' };
+
+test('a slow subscription scan leaves completed review sections usable and can be retried', { timeout:20000 }, async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.clock.install();
+  const firstScan = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const lateScan = Promise.withResolvers();
+  const walletDenial = Promise.withResolvers();
+  let denyWallet = false;
+  let billingReads = 0;
+  await page.route('https://wallet-api.test/api/admin/billing/**', async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status:204, headers:operatorHeaders });
+    assert.equal(route.request().method(), 'GET');
+    const endpoint = new URL(route.request().url()).pathname;
+    if (endpoint.endsWith('/issues')) {
+      billingReads++;
+      if (billingReads === 1) {
+        firstScan.resolve();
+        await release.promise;
+        try {
+          return await route.fulfill({ headers:operatorHeaders, json:{ scanned:99, issues:[] } });
+        } finally {
+          lateScan.resolve();
+        }
+      }
+      return route.fulfill({ headers:operatorHeaders, json:{ scanned:2, issues:[] } });
+    }
+    if (endpoint.endsWith('/wallet-recharge-issues') && denyWallet) {
+      await walletDenial.promise;
+      return route.fulfill({ status:403, headers:operatorHeaders, json:{ error:'platform_owner_required' } });
+    }
+    return route.fulfill({ headers:operatorHeaders, json:{ issues:[], reviews:[] } });
+  });
+  try {
+    await page.goto(`${url}?manual-refund`);
+    await firstScan.promise;
+    await page.getByText('No plan upgrades need review.', { exact:true }).waitFor();
+    await page.getByText('No wallet recharge exceptions found.', { exact:true }).waitFor();
+    assert.equal(await page.getByRole('button', { name:'Checking…', exact:true }).isDisabled(), true);
+    await page.clock.fastForward(15001);
+    await page.getByRole('alert').filter({ hasText:'The request timed out.' }).waitFor();
+    await page.getByText('No plan upgrades need review.', { exact:true }).waitFor();
+    await page.getByRole('button', { name:'Refresh', exact:true }).click();
+    await page.getByText('0 subscription issues across 2 scanned subscriptions.', { exact:true }).waitFor();
+  } finally {
+    release.resolve();
+  }
+  await lateScan.promise;
+  assert.equal(await page.getByText('0 subscription issues across 99 scanned subscriptions.').count(), 0);
+  assert.equal(billingReads, 2);
+
+  denyWallet = true;
+  await page.getByRole('button', { name:'Refresh', exact:true }).click();
+  try {
+    await page.getByText('0 subscription issues across 2 scanned subscriptions.', { exact:true }).waitFor();
+  } finally {
+    walletDenial.resolve();
+  }
+  await page.getByRole('alert').getByText('Billing review access is unavailable for this session.').waitFor();
+  assert.equal(await page.getByText('0 subscription issues across 2 scanned subscriptions.').count(), 0);
+  assert.equal(await page.getByLabel('Recharge ID or Razorpay payment ID').count(), 0);
+  denyWallet = false;
+  await page.getByRole('button', { name:'Check billing review access again', exact:true }).click();
+  await page.getByText('No wallet recharge exceptions found.', { exact:true }).waitFor();
+});
+
+test('billing review clears hidden data and checks Platform access before loading current details', { timeout:20000 }, async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.clock.install();
+  await page.addInitScript(() => {
+    let state = 'visible';
+    Object.defineProperty(document, 'visibilityState', { get: () => state });
+    window.setReviewVisibility = value => {
+      state = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const settled = Promise.withResolvers();
+  let access = 'allowed';
+  let billingReads = 0;
+  let capture = 7;
+  await page.route('https://wallet-api.test/api/**', async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status:204, headers:operatorHeaders });
+    assert.equal(request.method(), 'GET');
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/platform-team/me')) {
+      if (access === 'pending') {
+        started.resolve();
+        await release.promise;
+        try {
+          return await route.fulfill({ headers:operatorHeaders, json:{ role:'platform_owner' } });
+        } finally {
+          settled.resolve();
+        }
+      }
+      return access === 'allowed'
+        ? route.fulfill({ headers:operatorHeaders, json:{ role:'platform_owner' } })
+        : route.fulfill({ headers:operatorHeaders, status:403, json:{ error:'platform_access_denied' } });
+    }
+    if (path.endsWith('/admin/billing/issues')) {
+      billingReads++;
+      return route.fulfill({ headers:operatorHeaders, json:{ scanned:capture, issues:[] } });
+    }
+    return route.fulfill({ headers:operatorHeaders, json:{ issues:[], reviews:[] } });
+  });
+
+  await page.goto(`${url}?platform-billing`);
+  const heading = page.getByRole('heading', { name:'Billing review queue' });
+  await page.getByText('0 subscription issues across 7 scanned subscriptions.', { exact:true }).waitFor();
+  const reference = page.getByLabel('Recharge ID or Razorpay payment ID');
+  await reference.fill('pay_OldBillingReference');
+  await page.evaluate(() => window.setReviewVisibility('hidden'));
+  await heading.waitFor({ state:'detached' });
+  access = 'pending';
+  await page.evaluate(() => window.setReviewVisibility('visible'));
+  try {
+    await started.promise;
+    assert.equal(await heading.count(), 0);
+    assert.equal(billingReads, 1);
+    await page.clock.fastForward(10001);
+    await page.getByRole('alert').getByText('Platform access could not be verified.').waitFor();
+  } finally {
+    release.resolve();
+  }
+  await settled.promise;
+  const retry = page.getByRole('button', { name:'Check access again', exact:true });
+  access = 'denied';
+  await retry.click();
+  await page.getByRole('alert').getByText('Platform team access is unavailable for this session.').waitFor();
+  assert.equal(await heading.count(), 0);
+  assert.equal(billingReads, 1);
+  access = 'allowed';
+  capture = 3;
+  await retry.click();
+  await page.getByText('0 subscription issues across 3 scanned subscriptions.', { exact:true }).waitFor();
+  assert.equal(await reference.inputValue(), '');
+  assert.equal(billingReads, 2);
+
+  access = 'denied';
+  await page.evaluate(() => {
+    window.setReviewVisibility('hidden');
+    window.setReviewVisibility('visible');
+  });
+  await page.getByRole('alert').getByText('Platform team access is unavailable for this session.').waitFor();
+  assert.equal(await heading.count(), 0);
+  assert.equal(billingReads, 2);
+});
+
 test('an operator can find a paid manual recharge outside the review queue and reconcile a full refund', async t => {
   const page = await browser.newPage({ viewport:{ width:390,height:844 } });
   t.after(() => page.close());
