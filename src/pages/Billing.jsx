@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
+import { workspaceTeamAvailable } from '../lib/workspaceTeam';
+import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -22,9 +24,81 @@ const eligibilityErrors = {
 };
 
 export function Billing({ brandId }) {
-  return billingTestAvailable()
-    ? <TrialBilling key={brandId} brandId={brandId} />
-    : <p role="status" className="rounded-2xl border border-line p-5 text-ink">Billing test is unavailable on this site.</p>;
+  if (!billingTestAvailable()) {
+    return <p role="status" className="rounded-2xl border border-line p-5 text-ink">Billing test is unavailable on this site.</p>;
+  }
+  return workspaceTeamAvailable()
+    ? <OwnerBilling key={brandId} brandId={brandId} />
+    : <TrialBilling key={brandId} brandId={brandId} />;
+}
+
+function OwnerBilling({ brandId }) {
+  const [authorized, setAuthorized] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let request;
+
+    function hideBilling(message) {
+      setAuthorized(false);
+      setChecking(false);
+      setError(message);
+    }
+
+    function verifyAccess() {
+      if (request || document.visibilityState !== 'visible') return;
+      const controller = startWorkspaceAccessCheck(() => {
+        request = null;
+        hideBilling('Billing access could not be checked.');
+      });
+      request = controller;
+      api.checkBillingOwnerAccess(brandId, controller.signal).then(() => {
+        if (controller.signal.aborted) return;
+        setAuthorized(true);
+        setChecking(false);
+        setError('');
+      }).catch(failure => {
+        if (controller.signal.aborted) return;
+        hideBilling([401, 403].includes(failure.status)
+          ? 'The workspace owner manages billing.'
+          : 'Billing access could not be checked.');
+      }).finally(() => {
+        controller.finish();
+        if (request === controller) request = null;
+      });
+    }
+
+    function handleVisibility() {
+      setChecking(true);
+      setError('');
+      request?.abort();
+      request = null;
+      verifyAccess();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    const timer = window.setInterval(verifyAccess, 30000);
+    verifyAccess();
+    return () => {
+      request?.abort();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(timer);
+    };
+  }, [brandId, revision]);
+
+  return <>
+    {checking && <p role="status" className="rounded-2xl border border-line p-5 text-ink">Checking billing access…</p>}
+    {!checking && error && <section className="space-y-3 rounded-2xl border border-line p-5 text-ink">
+      <p role="alert">{error}</p>
+      <button type="button" className="rounded-xl border border-line px-4 py-2" onClick={() => {
+        setChecking(true);
+        setRevision(value => value + 1);
+      }}>Check billing access again</button>
+    </section>}
+    {authorized && <div hidden={checking}><TrialBilling brandId={brandId} /></div>}
+  </>;
 }
 
 function WorkspaceRetention({ brandId, subscription }) {

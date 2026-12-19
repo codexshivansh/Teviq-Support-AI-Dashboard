@@ -298,6 +298,11 @@ export const api = {
   subscriptionPlans() { return request('/api/subscriptions/plans', { requiresAuth: true }); },
   subscriptionStatus(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal, cache: "no-store" }); },
   workspaceRetention(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/retention`, { requiresAuth: true, signal, cache: 'no-store' }); },
+  checkBillingOwnerAccess(brandId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/owner-access`, {
+      requiresAuth: true, signal, cache: "no-store"
+    });
+  },
   subscriptionPayments(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/payments`, { requiresAuth: true }); },
   walletSummary(brandId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/summary`, { requiresAuth: true }); },
   walletAnalytics(brandId, from, to) { return request(`/api/wallet/${encodeURIComponent(brandId)}/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { requiresAuth: true }); },
