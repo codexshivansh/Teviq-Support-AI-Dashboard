@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("returning to a platform workspace rechecks access and hides revoked setup data", { timeout: 15000 }, async t => {
+async function checkRevokedSetup(t, { role, setupDetails, visibleText }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -35,13 +35,13 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
     assert.equal(request.headers().authorization, "Bearer qa-browser-token");
     const path = new URL(request.url()).pathname;
     let response;
-    if (path.endsWith("/me")) response = { json: { role: "technical_admin" } };
+    if (path.endsWith("/me")) response = { json: { role } };
     if (path.endsWith("/owner-transfers")) response = { json: { transfers: [] } };
     if (path.endsWith("/workspaces")) response = { json: { workspaces: includeWorkspace ? [{ brandId: "scope-qa", name: "Scope QA", expiresAt }] : [] } };
     if (path.endsWith("/scope-qa/setup")) {
       setupReads += 1;
       response = allowed
-        ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true, shopifyStatus: "error" } }
+        ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true, ...setupDetails } }
         : { status: 403, json: { error: "workspace_access_denied" } };
     }
     assert.ok(response, path);
@@ -51,8 +51,11 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   await page.getByRole("button", { name: "View setup status" }).click();
   const status = page.getByText("Installation confirmed", { exact: true });
   await status.waitFor();
-  const shopify = page.getByText("Needs attention", { exact: true });
-  await shopify.waitFor();
+  const detail = page.getByText(visibleText, { exact: true });
+  await detail.waitFor();
+  if (role === "operations_manager") {
+    await page.getByRole("region", { name: "Support activity" }).getByText("4", { exact: true }).waitFor();
+  }
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
@@ -61,13 +64,13 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   const openSetup = page.getByRole("button", { name: "View setup status" });
   await openSetup.waitFor();
   assert.equal(await status.count(), 0);
-  assert.equal(await shopify.count(), 0);
+  assert.equal(await detail.count(), 0);
   assert.equal(setupReads, 1);
   await openSetup.click();
   await page.getByRole("alert").filter({ hasText: "Platform team access is unavailable for this session." }).waitFor();
   assert.equal(setupReads, 2);
   assert.equal(await status.count(), 0);
-  assert.equal(await shopify.count(), 0);
+  assert.equal(await detail.count(), 0);
 
   includeWorkspace = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
@@ -76,7 +79,23 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   await page.getByText("No workspace grants are active.", { exact: true }).waitFor();
   assert.equal(await openSetup.count(), 0);
   assert.equal(setupReads, 2);
-});
+}
+
+test("returning to a platform workspace rechecks access and hides revoked setup data", { timeout: 15000 }, t =>
+  checkRevokedSetup(t, {
+    role: "technical_admin",
+    setupDetails: { shopifyStatus: "error" },
+    visibleText: "Needs attention"
+  })
+);
+
+test("returning to a platform workspace clears revoked support activity", { timeout: 15000 }, t =>
+  checkRevokedSetup(t, {
+    role: "operations_manager",
+    setupDetails: { supportActivity: { conversations: 4, humanReplies: 2, escalatedTurns: 1 } },
+    visibleText: "Support activity in the last 7 days"
+  })
+);
 
 test("keyboard users can select and revoke a workspace grant at mobile width", { timeout: 15000 }, async t => {
   const server = await createServer({

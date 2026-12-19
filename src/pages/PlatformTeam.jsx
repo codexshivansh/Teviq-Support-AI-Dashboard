@@ -69,7 +69,8 @@ function PlatformMemberCounts({ revision }) {
 const workspacePermissionLabels = {
   inbox_review: "Inbox diagnostics",
   onboarding: "Onboarding confirmations",
-  subscription_support: "Subscription support"
+  subscription_support: "Subscription support",
+  support_activity: "Support activity"
 };
 
 const auditActions = {
@@ -580,6 +581,14 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
         <dt>Subscription status</dt>
         <dd className="text-muted">{subscriptionSupportLabels[setup.subscriptionSupport]}</dd>
       </dl>}
+      {setup.supportActivity && <section aria-label="Support activity" className="space-y-1">
+        <h3 className="text-sm font-semibold text-ink">Support activity in the last 7 days</h3>
+        <dl className="grid gap-2 text-sm sm:grid-cols-3">
+          <div><dt>Conversations</dt><dd className="text-muted">{setup.supportActivity.conversations.toLocaleString()}</dd></div>
+          <div><dt>Human replies</dt><dd className="text-muted">{setup.supportActivity.humanReplies.toLocaleString()}</dd></div>
+          <div><dt>Escalated turns</dt><dd className="text-muted">{setup.supportActivity.escalatedTurns.toLocaleString()}</dd></div>
+        </dl>
+      </section>}
       {setup.inboxReview && <dl className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Inbox diagnostics">
         <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
         <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
