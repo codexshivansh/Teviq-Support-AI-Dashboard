@@ -15,6 +15,12 @@ const REASONS = {
   renewal_payment_pending: 'Renewal payment pending near paid access end'
 };
 
+const REVIEW_HOLD_LABELS = {
+  payment: 'Subscription payment',
+  renewal_charge: 'Renewal charge',
+  subscription_refund: 'Subscription refund'
+};
+
 function dateLabel(value) {
   if (!value) return 'Not recorded';
   const date = new Date(value);
@@ -358,6 +364,13 @@ export function AdminBillingReview({ isTeviqAdmin }) {
           <p className="font-semibold">{issue.brandId} · {REASONS[issue.reason] || issue.reason}</p>
           <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${issue.severity === 'critical' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>{issue.severity}</span>
         </div>
+        {issue.reviewHolds?.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-2" aria-label="Financial review holds">
+            {issue.reviewHolds.map(hold => <li key={hold} className="rounded-lg border border-line px-2 py-1 text-xs">
+              {REVIEW_HOLD_LABELS[hold] || 'Payment review'}
+            </li>)}
+          </ul>
+        )}
         <p className="mt-2 text-xs text-muted">Provider: {issue.providerStatus} · First scheduled debit: {dateLabel(issue.trialEndsAt)} IST</p>
         {issue.authorizationDeadlineAt ? <p className="mt-1 text-xs text-muted">Mandate authorization deadline: {dateLabel(issue.authorizationDeadlineAt)} IST</p> : null}
         {issue.paidUntil ? <p className="mt-1 text-xs text-muted">Verified paid access through: {dateLabel(issue.paidUntil)} IST</p> : null}
