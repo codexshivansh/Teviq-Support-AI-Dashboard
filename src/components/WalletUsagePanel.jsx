@@ -3,15 +3,9 @@ import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
+import { formatWalletCredit as money } from '../lib/formatWalletCredit';
 import { WalletAutoTopupPanel } from './WalletAutoTopupPanel';
 
-function money(subpaise) {
-  const value = BigInt(subpaise || '0');
-  const absolute = value < 0n ? -value : value;
-  const rupees = (absolute / 1000000n).toLocaleString('en-IN');
-  const decimals = (absolute % 1000000n).toString().padStart(6, '0');
-  return `${value < 0n ? '−' : ''}₹${rupees}.${decimals}`;
-}
 function tokens(value) { return new Intl.NumberFormat('en-IN').format(BigInt(value || '0')); }
 function localDay(value) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value);

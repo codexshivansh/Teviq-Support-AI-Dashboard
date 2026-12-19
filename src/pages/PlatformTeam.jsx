@@ -3,6 +3,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
+import { formatWalletCredit } from "../lib/formatWalletCredit";
 import { api } from "../services/api";
 
 const shopifyStatusLabels = {
@@ -88,6 +89,7 @@ const auditActions = {
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.financial_summary.read": "Workspace subscription ledger viewed",
+  "workspace.wallet_ledger.read": "Workspace prepaid wallet ledger viewed",
   "workspace.assistant_settings.read": "Workspace assistant settings viewed",
   "workspace.assistant_settings.updated": "Workspace assistant settings updated",
   "workspace.scope.granted": "Workspace access granted",
@@ -511,7 +513,35 @@ function formatLedgerPaise(paise) {
   return rupees.format(`${negative ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`);
 }
 
-function WorkspaceSubscriptionLedger({ brandId }) {
+const subscriptionLedger = {
+  name: "subscription ledger",
+  heading: "Subscription ledger",
+  load: api.platformSubscriptionFinance,
+  format: formatLedgerPaise,
+  refreshLabel: "Refresh ledger totals",
+  postings: {
+    chargesPaise: "Posted charges",
+    refundsPaise: "Recorded refunds",
+    netPostedPaise: "Charges less refunds"
+  }
+};
+
+const prepaidWalletLedger = {
+  name: "prepaid wallet ledger",
+  heading: "Prepaid wallet ledger",
+  load: api.platformWalletLedger,
+  format: formatWalletCredit,
+  refreshLabel: "Refresh wallet ledger",
+  balances: { availableSubpaise: "Available prepaid credit", reservedSubpaise: "Reserved credit" },
+  postings: {
+    depositsSubpaise: "Credit deposits",
+    usageSubpaise: "Usage debits",
+    refundsSubpaise: "Credit refunds",
+    correctionsSubpaise: "Credit corrections"
+  }
+};
+
+function WorkspaceLedger({ brandId, ledger }) {
   const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState("");
@@ -529,15 +559,15 @@ function WorkspaceSubscriptionLedger({ brandId }) {
       setError("");
       timeout = setTimeout(() => {
         request.abort();
-        setError("Subscription ledger access could not be checked.");
+        setError(`${ledger.heading} access could not be checked.`);
       }, 10000);
-      api.platformSubscriptionFinance(brandId, request.signal).then(result => {
+      ledger.load(brandId, request.signal).then(result => {
         if (request.signal.aborted) return;
         setSummary(result);
         refresh = setTimeout(load, 30000);
       }).catch(failure => {
         if (request.signal.aborted) return;
-        setError(failure.status === 403 ? "Subscription ledger access is unavailable for this workspace." : errorText(failure));
+        setError(failure.status === 403 ? `${ledger.heading} access is unavailable for this workspace.` : errorText(failure));
       }).finally(() => clearTimeout(timeout));
     }
 
@@ -547,32 +577,42 @@ function WorkspaceSubscriptionLedger({ brandId }) {
       clearTimeout(timeout);
       clearTimeout(refresh);
     };
-  }, [brandId, open, revision]);
+  }, [brandId, ledger, open, revision]);
 
   if (!open) {
-    return <Button variant="secondary" onClick={() => setOpen(true)}>View subscription ledger</Button>;
+    return <Button variant="secondary" onClick={() => setOpen(true)}>View {ledger.name}</Button>;
   }
-  return <section aria-label="Subscription ledger" className="space-y-2">
+  return <section aria-label={ledger.heading} className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-ink">Subscription ledger · Last 30 days</h3>
+      <h3 className="text-sm font-semibold text-ink">{ledger.heading}{!ledger.balances && " · Last 30 days"}</h3>
       <Button variant="secondary" onClick={() => {
         setSummary(null);
         setError("");
         setOpen(false);
-      }}>Hide subscription ledger</Button>
+      }}>Hide {ledger.name}</Button>
     </div>
     {!summary && !error && <p role="status" className="text-sm text-muted">Checking ledger access…</p>}
     {error && <p role="alert" className="text-sm text-muted">{error}</p>}
-    {summary && <dl className="grid gap-2 text-sm sm:grid-cols-3">
-      <div><dt>Posted charges</dt><dd className="text-muted">{formatLedgerPaise(summary.chargesPaise)}</dd></div>
-      <div><dt>Recorded refunds</dt><dd className="text-muted">{formatLedgerPaise(summary.refundsPaise)}</dd></div>
-      <div><dt>Charges less refunds</dt><dd className="text-muted">{formatLedgerPaise(summary.netPostedPaise)}</dd></div>
-    </dl>}
+    {summary && <>
+      {ledger.balances && <>
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          {Object.entries(ledger.balances).map(([key, label]) => <div key={key} className="min-w-0">
+            <dt>{label}</dt><dd className="break-words text-muted">{ledger.format(summary[key])}</dd>
+          </div>)}
+        </dl>
+        <h4 className="text-sm font-semibold text-ink">Credit postings · Last 30 days</h4>
+      </>}
+      <dl className="grid gap-2 text-sm sm:grid-cols-3">
+        {Object.entries(ledger.postings).map(([key, label]) => <div key={key} className="min-w-0">
+          <dt>{label}</dt><dd className="break-words text-muted">{ledger.format(summary[key])}</dd>
+        </div>)}
+      </dl>
+    </>}
     {(summary || error) && <Button variant="secondary" onClick={() => {
       setSummary(null);
       setError("");
       setRevision(value => value + 1);
-    }}>Refresh ledger totals</Button>}
+    }}>{ledger.refreshLabel}</Button>}
   </section>;
 }
 
@@ -692,7 +732,8 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
       {["platform_owner", "cofounder_admin", "technical_admin"].includes(role) &&
         <AssistantSettingsEditor brandId={brandId} loadSettings={api.platformAssistantSettings}
           updateSettings={api.updatePlatformAssistantSettings} errorText={errorText} />}
-      {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceSubscriptionLedger brandId={brandId} />}
+      {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceLedger brandId={brandId} ledger={subscriptionLedger} />}
+      {role === "platform_owner" && <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />}
       {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
     </>}

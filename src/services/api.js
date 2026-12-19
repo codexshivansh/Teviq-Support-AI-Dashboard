@@ -112,6 +112,11 @@ export const api = {
       requiresAuth: true, signal
     });
   },
+  platformWalletLedger(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/wallet-ledger`, {
+      requiresAuth: true, signal
+    });
+  },
   retryPlatformDelivery(brandId, eventId, reason) {
     const workspace = encodeURIComponent(brandId);
     const event = encodeURIComponent(eventId);
