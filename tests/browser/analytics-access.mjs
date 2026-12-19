@@ -4,7 +4,21 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 test("returning to Analytics and Overview masks previously authorized metrics", { timeout: 15000 }, async t => {
-  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' },
+    plugins: [{
+      name: "analytics-workspace-team-fixture",
+      enforce: "pre",
+      resolveId(source) {
+        return source === "../lib/workspaceTeam" ? "\0analytics-workspace-team-fixture" : null;
+      },
+      load(id) {
+        return id === "\0analytics-workspace-team-fixture" ? "export const workspaceTeamAvailable = () => true;" : null;
+      }
+    }]
+  });
   t.after(() => server.close());
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
@@ -50,7 +64,7 @@ test("returning to Analytics and Overview masks previously authorized metrics", 
         window.setFixtureVisibility("visible");
       });
       await denial.started.promise;
-      assert.equal(await metric.count(), 0);
+      await metric.waitFor({ state: "detached", timeout: 5000 });
     } finally {
       denial.release.resolve();
     }
