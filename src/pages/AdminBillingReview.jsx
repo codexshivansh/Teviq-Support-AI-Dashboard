@@ -134,8 +134,21 @@ function FinancialEvidence({ evidence, mandate }) {
   </details>;
 }
 
+const RENEWAL_REVIEW_SOURCES = {
+  renewal_after_cancellation: 'Renewal charge at the cancellation boundary',
+  subscription_reactivation: 'Paid reactivation',
+  scheduled_downgrade: 'Scheduled downgrade'
+};
+const RENEWAL_REVIEW_REASONS = {
+  charge_after_cancellation: 'Payment timing requires review',
+  payment_requires_review: 'Payment state requires review',
+  invoice_requires_review: 'Invoice evidence requires review',
+  atomic_application_rejected: 'Payment could not be applied'
+};
+
 function IssueActions({ issue }) {
   const [actions, setActions] = useState(null);
+  const [renewalReview, setRenewalReview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function loadActions() {
@@ -144,6 +157,9 @@ function IssueActions({ issue }) {
     try {
       const result = await api.adminBillingIssueActions(issue.subscriptionId);
       setActions(result.actions || []);
+      if (Array.isArray(result.renewalChargeReviews)) {
+        setRenewalReview({ events: result.renewalChargeReviews, truncated: result.renewalChargeReviewsTruncated });
+      }
     } catch (loadError) {
       setError(loadError.message);
     } finally {
@@ -169,6 +185,21 @@ function IssueActions({ issue }) {
       <button type="button" disabled={busy} onClick={loadActions} className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50">View activity</button>
     </div>
     {error ? <p role="alert" className="mt-2 text-xs text-rose-700">{error}</p> : null}
+    {renewalReview && (renewalReview.events.length > 0 || issue.reviewHolds?.includes('renewal_charge')) &&
+      <section aria-label="Renewal charge review evidence" className="mt-3 space-y-2 text-xs">
+        <h3 className="font-semibold">Renewal charge review evidence</h3>
+        {renewalReview.truncated && <p className="text-muted">Showing the 50 most recent observations.</p>}
+        {renewalReview.events.length === 0
+          ? <p className="text-muted">No trigger evidence was recorded for this renewal hold.</p>
+          : <ul className="space-y-2 text-muted">{renewalReview.events.map(event =>
+            <li key={event.id} className="break-all">
+              <p>{RENEWAL_REVIEW_SOURCES[event.source]} · {RENEWAL_REVIEW_REASONS[event.reason]}</p>
+              <p>{dateLabel(event.recorded_at)} IST · Mandate {event.observed_provider_subscription_id}</p>
+              {event.reported_invoice_id && <p>Reported invoice {event.reported_invoice_id}</p>}
+              {event.reported_payment_id && <p>Reported payment {event.reported_payment_id}</p>}
+            </li>
+          )}</ul>}
+      </section>}
     {actions ? <ul className="mt-2 space-y-1 text-xs text-muted">{actions.length ? actions.map(item => <li key={item.id}>{ACTION_LABELS[item.action] || item.action} · {dateLabel(item.created_at)} IST · {item.operator_user_id}{item.provider_evidence ? ` · Provider status: ${item.provider_evidence.status} at ${dateLabel(item.provider_evidence.checkedAt)} IST` : null}<FinancialEvidence evidence={item.provider_evidence?.financial} /></li>) : <li>No actions recorded.</li>}</ul> : null}
   </div>;
 }

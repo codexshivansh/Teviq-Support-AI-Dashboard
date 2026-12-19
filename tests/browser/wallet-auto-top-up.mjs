@@ -15,6 +15,36 @@ const quote = {
 const operatorHeaders = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'authorization,content-type',
   'access-control-allow-methods':'GET,OPTIONS' };
 
+test('billing activity displays the recorded trigger for a renewal hold', { timeout:20000 }, async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const subscriptionId = '2a2d8baa-2ed1-4e75-881f-2ee4506394d7';
+  await page.route('https://wallet-api.test/api/admin/billing/**', async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status:204, headers:operatorHeaders });
+    assert.equal(route.request().method(), 'GET');
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/issues')) return route.fulfill({ headers:operatorHeaders, json:{ scanned:1, issues:[{
+      subscriptionId, brandId:'renewal-review-fixture', providerStatus:'cancelled',
+      reason:'manual_payment_review', severity:'critical', reviewHolds:['renewal_charge'], trialEndsAt:'2026-12-01T00:00:00Z'
+    }] } });
+    if (path.endsWith(`/issues/${subscriptionId}/actions`)) return route.fulfill({ headers:operatorHeaders, json:{
+      actions:[], renewalChargeReviews:[{
+        id:'renewal-event', source:'scheduled_downgrade', reason:'invoice_requires_review',
+        observed_provider_subscription_id:'sub_ReviewFixture', reported_invoice_id:'inv_ReviewFixture',
+        reported_payment_id:'pay_ReviewFixture', recorded_at:'2026-12-19T00:00:00Z'
+      }], renewalChargeReviewsTruncated:false
+    } });
+    return route.fulfill({ headers:operatorHeaders, json:{ issues:[], reviews:[] } });
+  });
+  await page.goto(`${url}?manual-refund`);
+  await page.getByRole('button', { name:'View activity', exact:true }).click();
+  const evidence = page.getByRole('region', { name:'Renewal charge review evidence', exact:true });
+  await evidence.getByText('Scheduled downgrade · Invoice evidence requires review', { exact:true }).waitFor();
+  await evidence.getByText('Reported invoice inv_ReviewFixture', { exact:true }).waitFor();
+  await evidence.getByText('Reported payment pay_ReviewFixture', { exact:true }).waitFor();
+  await page.getByText('Payment needs manual review', { exact:false }).waitFor();
+});
+
 test('a slow subscription scan leaves completed review sections usable and can be retried', { timeout:20000 }, async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
