@@ -331,8 +331,8 @@ export const api = {
   getBillingPlans() { return request('/api/billing/plans', { requiresAuth: true }); },
   createBillingOrder(brandId, planId) { return request(`/api/billing/${encodeURIComponent(brandId)}/orders`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId }) }); },
   reconcileBillingOrder(brandId, orderId) { return request(`/api/billing/${encodeURIComponent(brandId)}/orders/${encodeURIComponent(orderId)}/reconcile`, { requiresAuth: true, method: 'POST' }); },
-  getAiTrialUsage(brandId, signal) {
-    return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal });
+  getAiTrialUsage(brandId) {
+    return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, { requiresAuth: true });
   },
   saveAiTrialLimit(brandId, payload) {
     return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, {
