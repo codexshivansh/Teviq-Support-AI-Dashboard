@@ -12,6 +12,7 @@ import { DEFAULT_WELCOME_MESSAGE, DEFAULT_QUICK_ACTIONS, DEFAULT_APPEARANCE } fr
 import { WidgetAppearanceEditor } from "../components/WidgetAppearanceEditor";
 import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { WorkspaceTeamPanel } from "../components/WorkspaceTeamPanel";
+import { AssistantSettingsEditor } from "../components/AssistantSettingsEditor";
 import { WidgetPreview } from "../components/WidgetPreview";
 import { loadFacebookSdk, startWhatsAppEmbeddedSignup } from "../lib/whatsappEmbeddedSignup";
 
@@ -33,6 +34,11 @@ function toSettingsState(brand, saved) {
       : [...DEFAULT_QUICK_ACTIONS],
     businessHours: saved.businessHours || ""
   };
+}
+
+function assistantSettingsError(error) {
+  if ([401, 403, 404].includes(error.status)) return "Assistant settings access is unavailable for this workspace.";
+  return "Assistant settings could not be checked. Try again.";
 }
 
 export function Settings({ brandId, onBrandChange, workspaceRole }) {
@@ -386,6 +392,13 @@ export function Settings({ brandId, onBrandChange, workspaceRole }) {
       {!busy && !brandsError && !error && settings ? (
       <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
         <div className="space-y-5">
+          {workspaceTeamAvailable() && ["owner", "admin"].includes(workspaceRole) && !isDemoSession &&
+            <Card className="space-y-3">
+              <h2 className="text-sm font-semibold text-ink">Assistant settings</h2>
+              <AssistantSettingsEditor key={brandId} brandId={brandId} loadSettings={api.customerAssistantSettings}
+                updateSettings={api.updateCustomerAssistantSettings} errorText={assistantSettingsError}
+                loadHistory={workspaceRole === "owner" ? api.customerAssistantSettingsHistory : undefined} />
+            </Card>}
           <Card>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex items-start gap-3">

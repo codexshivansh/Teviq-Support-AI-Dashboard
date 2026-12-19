@@ -239,6 +239,17 @@ export const api = {
       method: accept ? "POST" : "DELETE"
     });
   },
+  customerAssistantSettings(brandId, signal) {
+    return request(`/api/workspace-team/${encodeURIComponent(brandId)}/assistant-settings`, { requiresAuth: true, signal });
+  },
+  updateCustomerAssistantSettings(brandId, values, signal) {
+    return request(`/api/workspace-team/${encodeURIComponent(brandId)}/assistant-settings`, {
+      requiresAuth: true, method: "PATCH", body: JSON.stringify(values), signal
+    });
+  },
+  customerAssistantSettingsHistory(brandId, signal) {
+    return request(`/api/workspace-team/${encodeURIComponent(brandId)}/assistant-settings/audit`, { requiresAuth: true, signal });
+  },
   workspaceTeamMembers(brandId, signal) {
     return workspaceTeamRequest(brandId, "members", { signal });
   },

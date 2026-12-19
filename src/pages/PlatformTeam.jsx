@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
-import { PlatformAssistantSettings, assistantToneLabels } from "../components/PlatformAssistantSettings";
+import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
 import { api } from "../services/api";
 
 const shopifyStatusLabels = {
@@ -682,7 +682,8 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
         <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
       </dl>}
       {["platform_owner", "cofounder_admin", "technical_admin"].includes(role) &&
-        <PlatformAssistantSettings brandId={brandId} errorText={errorText} />}
+        <AssistantSettingsEditor brandId={brandId} loadSettings={api.platformAssistantSettings}
+          updateSettings={api.updatePlatformAssistantSettings} errorText={errorText} />}
       {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceSubscriptionLedger brandId={brandId} />}
       {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}

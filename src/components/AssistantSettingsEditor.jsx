@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./Button";
-import { api } from "../services/api";
 
 export const assistantToneLabels = {
   default: "Default",
@@ -12,7 +11,7 @@ function settingsForm(settings, notice = "") {
   return { settings, replyTone: settings.replyTone, salesLanguage: settings.salesLanguage, notice };
 }
 
-export function PlatformAssistantSettings({ brandId, errorText }) {
+export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings, loadHistory, errorText }) {
   const formId = useId();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(null);
@@ -26,8 +25,9 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
     if (!open) return;
     let timeout;
     function refresh() {
-      if (save.current) return;
+      if (document.visibilityState !== "visible" || save.current) return;
       read.current?.abort();
+      clearTimeout(timeout);
       const request = new AbortController();
       read.current = request;
       timeout = setTimeout(() => {
@@ -36,7 +36,7 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
         setForm(null);
         setError("Assistant settings access could not be checked.");
       }, 10000);
-      api.platformAssistantSettings(brandId, request.signal).then(settings => {
+      loadSettings(brandId, request.signal).then(settings => {
         if (request.signal.aborted) return;
         setError("");
         setForm(current => current?.settings.version === settings.version
@@ -50,14 +50,28 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
         if (read.current === request) clearTimeout(timeout);
       });
     }
+    function onVisibility() {
+      if (document.visibilityState === "visible") {
+        refresh();
+        return;
+      }
+      read.current?.abort();
+      save.current?.abort();
+      save.current = null;
+      setSaving(false);
+      setForm(null);
+      setError("");
+    }
     refresh();
     const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       read.current?.abort();
       clearTimeout(timeout);
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [brandId, open, revision, errorText]);
+  }, [brandId, open, revision, errorText, loadSettings]);
 
   useEffect(() => () => save.current?.abort(), [brandId]);
 
@@ -71,6 +85,7 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
     const request = new AbortController();
     save.current = request;
     const timeout = setTimeout(() => {
+      if (request.signal.aborted) return;
       request.abort();
       setForm(null);
       setError("The save could not be confirmed. Reload the current settings.");
@@ -79,7 +94,7 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
     setSaving(true);
     setError("");
     try {
-      const result = await api.updatePlatformAssistantSettings(brandId, {
+      const result = await updateSettings(brandId, {
         version: form.settings.version,
         ...(toneChanged ? { replyTone: form.replyTone } : {}),
         ...(languageChanged ? { salesLanguage: form.salesLanguage } : {})
@@ -133,5 +148,76 @@ export function PlatformAssistantSettings({ brandId, errorText }) {
       {form.notice && <p role="status" className="text-sm text-muted">{form.notice}</p>}
       <Button type="submit" disabled={saving || !(toneChanged || languageChanged)}>{saving ? "Saving…" : "Save assistant settings"}</Button>
     </form>}
+    {open && form && loadHistory &&
+      <AssistantSettingsHistory brandId={brandId} version={form.settings.version} loadHistory={loadHistory}
+        errorText={errorText} />}
   </section>;
+}
+
+function AssistantSettingsHistory({ brandId, version, loadHistory, errorText }) {
+  const [open, setOpen] = useState(false);
+  const [events, setEvents] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    let request;
+    let timeout;
+    function refresh() {
+      request?.abort();
+      clearTimeout(timeout);
+      setEvents(null);
+      setError("");
+      if (document.visibilityState !== "visible") return;
+      const controller = new AbortController();
+      request = controller;
+      timeout = setTimeout(() => {
+        controller.abort();
+        setError("Assistant settings history could not be checked.");
+      }, 10000);
+      loadHistory(brandId, controller.signal).then(result => {
+        if (!controller.signal.aborted) setEvents(result.events);
+      }).catch(failure => {
+        if (!controller.signal.aborted) setError(errorText(failure));
+      }).finally(() => {
+        if (request === controller) clearTimeout(timeout);
+      });
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      request?.abort();
+      clearTimeout(timeout);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [brandId, version, open, loadHistory, errorText]);
+
+  return <div className="space-y-2">
+    <Button variant="secondary" aria-expanded={open} onClick={() => {
+      setOpen(value => !value);
+      setEvents(null);
+      setError("");
+    }}>{open ? "Hide change history" : "View change history"}</Button>
+    {open && <section className="space-y-2 text-sm" aria-label="Assistant settings change history">
+      {error && <p role="alert" className="text-rose-700 dark:text-rose-300">{error}</p>}
+      {!events && !error && <p role="status" className="text-muted">Checking change history…</p>}
+      {events?.length === 0 && <p className="text-muted">No assistant settings changes yet.</p>}
+      {events?.length > 0 && <ul className="divide-y divide-line">
+        {events.map(event => <li key={event.eventId} className="space-y-1 py-2">
+          <p className="break-all font-medium text-ink">{event.source === "platform"
+            ? "Teviq Platform"
+            : `${event.actorRole === "owner" ? "Workspace owner" : "Workspace admin"} · ${event.actorId}`}</p>
+          <time dateTime={event.occurredAt} className="text-muted">{new Date(event.occurredAt).toLocaleString()}</time>
+          {event.changes.before.replyTone !== event.changes.after.replyTone && <p className="text-muted">
+            Reply tone changed from {assistantToneLabels[event.changes.before.replyTone]} to {assistantToneLabels[event.changes.after.replyTone]}.
+          </p>}
+          {event.changes.before.salesLanguage !== event.changes.after.salesLanguage && <p className="text-muted">
+            Sales reply language changed from {event.changes.before.salesLanguage ?? "existing preference"} to {event.changes.after.salesLanguage}.
+          </p>}
+        </li>)}
+      </ul>}
+    </section>}
+  </div>;
 }
