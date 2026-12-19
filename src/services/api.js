@@ -394,7 +394,7 @@ export const api = {
     });
   },
   checkWorkspaceKnowledgeAccess(brandId, signal) {
-    return request(`/api/knowledge/${encodeURIComponent(brandId)}/access`, { requiresAuth: true, signal });
+    return request(`/api/knowledge/${encodeURIComponent(brandId)}/access?view=capabilities`, { requiresAuth: true, signal });
   },
   getKnowledgeDocuments(brandId, signal) {
     return request(`/api/knowledge/${encodeURIComponent(brandId)}/documents`, { requiresAuth: true, signal });

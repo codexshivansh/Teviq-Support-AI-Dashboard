@@ -489,25 +489,26 @@ export function KnowledgeBase(props) {
 
 function WorkspaceKnowledge(props) {
   const { brandId } = props;
+  const accessRequest = useRef(null);
   const [granted, setGranted] = useState(false);
+  const [canWrite, setCanWrite] = useState(false);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    let request;
-
     function recheck() {
       if (document.visibilityState !== "visible") return;
-      request?.abort();
+      accessRequest.current?.abort();
       const controller = startWorkspaceAccessCheck(() => {
         setGranted(false);
         setError("Knowledge access could not be checked.");
         setChecking(false);
       });
-      request = controller;
-      api.checkWorkspaceKnowledgeAccess(brandId, controller.signal).then(() => {
+      accessRequest.current = controller;
+      api.checkWorkspaceKnowledgeAccess(brandId, controller.signal).then(capabilities => {
         if (controller.signal.aborted) return;
+        setCanWrite(capabilities?.canWrite === true);
         setGranted(true);
         setError("");
         setChecking(false);
@@ -522,7 +523,7 @@ function WorkspaceKnowledge(props) {
     }
 
     function handleVisibilityChange() {
-      request?.abort();
+      accessRequest.current?.abort();
       setChecking(true);
       recheck();
     }
@@ -531,27 +532,40 @@ function WorkspaceKnowledge(props) {
     const timer = window.setInterval(recheck, 30000);
     recheck();
     return () => {
-      request?.abort();
+      accessRequest.current?.abort();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(timer);
     };
   }, [brandId, retry]);
 
+  function recoverAccess() {
+    accessRequest.current?.abort();
+    setGranted(false);
+    setChecking(true);
+    setRetry(value => value + 1);
+  }
+
+  function handleAccessDenied() {
+    accessRequest.current?.abort();
+    setGranted(false);
+    setChecking(false);
+    setError("Knowledge access changed. Check access again.");
+  }
+
   return <>
     {checking && <LoadingState label="Checking Knowledge access" />}
     {!checking && error && <>
       <ErrorState message={error} />
-      <Button variant="secondary" onClick={() => {
-        setChecking(true);
-        setRetry(value => value + 1);
-      }}>Check access again</Button>
+      <Button variant="secondary" onClick={recoverAccess}>Check access again</Button>
     </>}
-    {granted && <div hidden={checking}><KnowledgeContent {...props} /></div>}
+    {granted && <div hidden={checking}>
+      <KnowledgeContent key={canWrite ? "edit" : "read"} {...props}
+        canWrite={canWrite} onAccessDenied={handleAccessDenied} />
+    </div>}
   </>;
 }
 
-function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
-  const canWrite = !workspaceRole || workspaceRole === "owner" || workspaceRole === "admin";
+function KnowledgeContent({ brandId, onBrandChange, canWrite = true, onAccessDenied }) {
   const [activeTab, setActiveTab] = useState("documents");
   const [documents, setDocuments] = useState([]);
   const [stats, setStats] = useState(null);
@@ -583,6 +597,14 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
   const [savingFaq, setSavingFaq] = useState(false);
   const [deletingFaqId, setDeletingFaqId] = useState("");
 
+  function showRequestError(error) {
+    if (onAccessDenied && [401, 403].includes(error.status)) {
+      onAccessDenied();
+      return;
+    }
+    setError(error.message);
+  }
+
   async function loadDocuments() {
     setLoadingDocuments(true);
     setError("");
@@ -591,7 +613,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       setDocuments(data.documents || []);
       setStats(data.stats || null);
     } catch (err) {
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setLoadingDocuments(false);
     }
@@ -604,7 +626,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       const data = await api.getKnowledgePolicies(brandId, search);
       setPolicies(data.policies || []);
     } catch (err) {
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setLoadingPolicies(false);
     }
@@ -617,7 +639,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       const data = await api.getKnowledgeFaqs(brandId, search);
       setFaqs(data.faqs || []);
     } catch (err) {
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setLoadingFaqs(false);
     }
@@ -661,7 +683,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await api.uploadKnowledgeDocument(brandId, formData);
       await loadDocuments();
     } catch (err) {
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -675,7 +697,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await api.deleteKnowledgeDocument(brandId, documentId);
       await loadDocuments();
     } catch (err) {
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setDeletingDocumentId("");
     }
@@ -694,7 +716,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       setDocumentForm({ title: document.title || "", content: data.content || "" });
       setEditingDocumentId(document.documentId);
       setShowDocumentForm(true);
-    } catch (err) { setError(err.message); }
+    } catch (err) { showRequestError(err); }
   }
 
   async function saveDocument(event) {
@@ -708,7 +730,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await loadDocuments();
     } catch (err) {
       if (err.status === 409) await loadDocuments();
-      setError(err.message);
+      showRequestError(err);
     }
     finally { setSavingDocument(false); }
   }
@@ -750,7 +772,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await loadPolicies();
     } catch (err) {
       if (err.status === 409) await loadPolicies();
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setSavingPolicy(false);
     }
@@ -767,7 +789,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await loadPolicies();
     } catch (err) {
       if (err.status === 409) await loadPolicies();
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setDeletingPolicyId("");
     }
@@ -809,7 +831,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await loadFaqs();
     } catch (err) {
       if (err.status === 409) await loadFaqs();
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setSavingFaq(false);
     }
@@ -823,7 +845,7 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       await loadFaqs();
     } catch (err) {
       if (err.status === 409) await loadFaqs();
-      setError(err.message);
+      showRequestError(err);
     } finally {
       setDeletingFaqId("");
     }

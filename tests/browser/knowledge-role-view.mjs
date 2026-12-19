@@ -16,6 +16,7 @@ test("Knowledge enforces read-only roles and hides content on denial or access t
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
   let writes = 0;
+  let canWrite = false;
   let denied = false;
   let stall;
   await page.clock.install();
@@ -32,9 +33,9 @@ test("Knowledge enforces read-only roles and hides content on denial or access t
         const current = stall;
         current.started.resolve();
         await current.release.promise;
-        return route.fulfill({ status: 204 });
+        return route.fulfill({ json: { canWrite } });
       }
-      if (!denied) return route.fulfill({ status: 204 });
+      if (!denied) return route.fulfill({ json: { canWrite } });
       await releaseDenied.promise;
       return route.fulfill({ status: 403, json: {} });
     }
@@ -70,10 +71,28 @@ test("Knowledge enforces read-only roles and hides content on denial or access t
   }
 
   fixture.searchParams.set("role", "admin");
+  canWrite = true;
   await page.goto(fixture.href);
   await page.getByRole("button", { name: "View / Edit" }).click();
   assert.equal(await page.locator("textarea").isEditable(), true);
   await page.getByRole("button", { name: "Save and update AI" }).waitFor();
+  await page.locator("textarea").fill("Unpublished editor draft.");
+  canWrite = false;
+  await page.clock.fastForward(30001);
+  await page.getByRole("button", { name: "View document" }).click();
+  assert.equal(await page.locator("textarea").inputValue(), "Full fixture document content.");
+  assert.equal(await page.locator("textarea").isEditable(), false);
+
+  canWrite = true;
+  await page.clock.fastForward(30001);
+  await page.getByRole("button", { name: "View / Edit" }).click();
+  await page.locator("textarea").fill("Unauthorized attempted edit.");
+  await page.getByRole("button", { name: "Save and update AI" }).click();
+  await page.getByText("Knowledge access changed. Check access again.", { exact: true }).waitFor();
+  assert.equal(await page.locator("textarea").count(), 0);
+  assert.equal(await page.getByText("Fixture document", { exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Check access again" }).click();
+  await page.getByRole("button", { name: "View / Edit" }).click();
   denied = true;
   await page.evaluate(() => {
     window.setFixtureVisibility = status => {
@@ -108,5 +127,5 @@ test("Knowledge enforces read-only roles and hides content on denial or access t
   }
   await page.getByRole("button", { name: "Check access again" }).click();
   await page.getByText("Fixture document", { exact: true }).waitFor();
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
 });
