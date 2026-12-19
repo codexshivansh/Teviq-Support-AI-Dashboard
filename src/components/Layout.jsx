@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { api } from "../services/api";
+import { platformTeamAvailable, platformTeamPath } from "../lib/platformTeam";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { billingTestAvailable } from "../lib/billingTest";
 import { useTeviqAuth } from "../auth/AuthContext";
@@ -193,11 +196,40 @@ function ThemeSwitcher() {
   );
 }
 
-function ProfileMenu({ avatar, name, subtitle, onSignOut, compact }) {
+function ProfileMenu({ avatar, name, subtitle, onSignOut, compact, checkPlatformAccess = false }) {
   const [open, setOpen] = useState(false);
   const [menuRect, setMenuRect] = useState(null);
   const containerRef = useRef(null);
   const menuRef = useRef(null);
+  const [platformAccess, setPlatformAccess] = useState(false);
+
+  useEffect(() => {
+    setPlatformAccess(false);
+    if (!open || !checkPlatformAccess) return;
+    let request;
+    function refresh() {
+      request?.abort();
+      if (document.visibilityState !== "visible") {
+        setPlatformAccess(false);
+        return;
+      }
+      const check = startWorkspaceAccessCheck(() => setPlatformAccess(false));
+      request = check;
+      api.platformTeamProfile(check.signal).then(profile => {
+        if (!check.signal.aborted) setPlatformAccess(Boolean(profile?.role));
+      }).catch(() => {
+        if (!check.signal.aborted) setPlatformAccess(false);
+      }).finally(check.finish);
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => {
+      request?.abort();
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(timer);
+    };
+  }, [open, checkPlatformAccess]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -286,6 +318,10 @@ function ProfileMenu({ avatar, name, subtitle, onSignOut, compact }) {
                 </div>
 
                 <div className="border-t border-line/70 p-2 dark:border-white/10">
+                  {platformAccess && <a role="menuitem" href={platformTeamPath}
+                    className="block rounded-2xl px-3 py-2.5 text-sm font-semibold text-ink hover:bg-slate-100 dark:hover:bg-white/10">
+                    Platform Team
+                  </a>}
                   <button
                     type="button"
                     onClick={onSignOut}
@@ -320,7 +356,8 @@ function UserProfileControl({ compact = false }) {
       </span>
     );
 
-    return <ProfileMenu avatar={avatar} name={displayName} subtitle={email || "Signed in"} onSignOut={signOut} compact={compact} />;
+    return <ProfileMenu key={user.id} avatar={avatar} name={displayName} subtitle={email || "Signed in"}
+      onSignOut={signOut} compact={compact} checkPlatformAccess={platformTeamAvailable()} />;
   }
 
   const avatar = (

@@ -595,7 +595,7 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
   </Card>;
 }
 
-export function PlatformTeam({ onSignOut, billingReview }) {
+export function PlatformTeam({ onSignOut, billingReview, customerWorkspaceAvailable = false }) {
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
     const checkVisibility = () => setVisible(document.visibilityState === "visible");
@@ -605,10 +605,11 @@ export function PlatformTeam({ onSignOut, billingReview }) {
   }, []);
 
   if (!visible && !billingReview) return null;
-  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview} />;
+  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview}
+    customerWorkspaceAvailable={customerWorkspaceAvailable} />;
 }
 
-function PlatformTeamContent({ onSignOut, billingReview }) {
+function PlatformTeamContent({ onSignOut, billingReview, customerWorkspaceAvailable }) {
   const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
@@ -796,6 +797,7 @@ function PlatformTeamContent({ onSignOut, billingReview }) {
       <main className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <a href="/platform/team" className="text-sm font-semibold text-ink underline">Platform team</a>
+          {customerWorkspaceAvailable && <a href="/" className="text-sm font-semibold text-ink underline">Customer workspace</a>}
           <Button variant="secondary" onClick={onSignOut}>Sign out</Button>
         </header>
         {loading && <p role="status">Checking platform access…</p>}
@@ -812,7 +814,8 @@ function PlatformTeamContent({ onSignOut, billingReview }) {
           <h1 className="text-2xl font-bold text-ink">Platform team</h1>
           {profile && <p className="text-sm text-muted">{roleNames[profile.role]}</p>}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {customerWorkspaceAvailable && <a href="/" className="text-sm font-semibold text-ink underline">Customer workspace</a>}
           {profile?.role === "platform_owner" &&
             <a href="/admin/billing-review" className="text-sm font-semibold text-ink underline">Billing review</a>}
           <Button variant="secondary" onClick={onSignOut}>Sign out</Button>

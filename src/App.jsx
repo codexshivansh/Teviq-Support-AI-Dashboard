@@ -150,9 +150,10 @@ export default function App() {
   const platformBillingPage = platformTeamAvailable() && window.location.pathname === pagePaths["admin-billing"];
   const platformInvitationPage = platformTeamAvailable() && window.location.pathname === platformInvitationPath;
   const platformPage = platformTeamAvailable() && (window.location.pathname === platformTeamPath || platformBillingPage || platformInvitationPage);
-  const activityPage = workspaceTeamAvailable() && window.location.pathname === workspaceActivityPath;
+  const teamMode = workspaceTeamAvailable();
+  const activityPage = teamMode && window.location.pathname === workspaceActivityPath;
   const { brands, loading: brandsLoading, error: brandsError } = useBrands(
-    auth.isAuthenticated && !platformPage && !activityPage,
+    auth.isAuthenticated && !activityPage && (!platformPage || (teamMode && !auth.isDemoSession && !platformInvitationPage)),
     { refreshMembership: true, accountId: auth.user?.id }
   );
   const [activePage, setActivePage] = useState(() => pageFromPath(window.location.pathname));
@@ -169,7 +170,6 @@ export default function App() {
   const user = auth.user;
   const publicMetadata = user?.publicMetadata || {};
   const isTeviqAdmin = !auth.isDemoSession && publicMetadata.role === "teviq_admin";
-  const teamMode = workspaceTeamAvailable();
   const invitationPage = teamMode && window.location.pathname === workspaceInvitationPath;
   const canSelectWorkspace = teamMode ? brands.length > 1 : isTeviqAdmin || auth.isDemoSession;
   const onboardingComplete = publicMetadata.onboarding_complete === true || onboardingCompleteOverride;
@@ -254,6 +254,7 @@ export default function App() {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
       <PlatformTeam
         key={user?.id}
+        customerWorkspaceAvailable={teamMode && !brandsLoading && brands.length > 0}
         onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })}
         billingReview={platformBillingPage ? <AdminBillingReview isTeviqAdmin /> : null}
       />
