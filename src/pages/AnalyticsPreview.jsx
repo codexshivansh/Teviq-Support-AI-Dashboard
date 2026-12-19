@@ -114,18 +114,45 @@ function AiTrialPanel({ brandId, isTeviqAdmin, teamMode }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    let active = true;
+    let request;
     setUsage(null);
     setDraft(null);
     setEditing(false);
     setError("");
-    api.getAiTrialUsage(brandId).then((result) => {
-      if (!active) return;
-      setUsage(result);
-      setDraft(trialDraft(result.trial));
-    }).catch((err) => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, [brandId]);
+
+    function refresh({ foreground = false } = {}) {
+      if (teamMode && document.visibilityState !== "visible") return;
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      if (foreground) setUsage(null);
+      api.getAiTrialUsage(brandId, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setUsage(result);
+        if (!teamMode) setDraft(trialDraft(result.trial));
+        setError("");
+      }).catch(failure => {
+        if (controller.signal.aborted) return;
+        setUsage(null);
+        setError(failure.message);
+      });
+    }
+
+    function revalidateVisibility() {
+      request?.abort();
+      setUsage(null);
+      refresh({ foreground: true });
+    }
+
+    refresh();
+    if (teamMode) document.addEventListener("visibilitychange", revalidateVisibility);
+    const timer = teamMode ? window.setInterval(refresh, 30000) : null;
+    return () => {
+      request?.abort();
+      document.removeEventListener("visibilitychange", revalidateVisibility);
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [brandId, teamMode]);
 
   async function save(event) {
     event.preventDefault();
@@ -150,6 +177,8 @@ function AiTrialPanel({ brandId, isTeviqAdmin, teamMode }) {
       setSaving(false);
     }
   }
+
+  if (teamMode && !usage) return null;
 
   return (
     <Card className="mt-5">
