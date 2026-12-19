@@ -120,6 +120,13 @@ function FinancialEvidence({ evidence, mandate }) {
         </td>
       </tr>)}</tbody>
     </table></div> : <p className="mt-1">No paid invoices found on this mandate.</p>}
+    {evidence.nonPaidInvoices?.length > 0 && <ul className="mt-2 space-y-1" aria-label="Provider invoices without paid status">
+      {evidence.nonPaidInvoices.map(invoice => <li key={invoice.invoiceId} className="break-words">
+        {invoice.invoiceId} · {invoice.status.replaceAll('_', ' ')} · {invoice.reportedPaidPaise === null
+          ? 'Paid amount unreported'
+          : `Provider reports ${money(invoice.reportedPaidPaise, invoice.currency)} paid`}
+      </li>)}
+    </ul>}
     {evidence.nonPaidLedgerInvoiceIds?.length ? <p className="mt-1 text-rose-700">Local paid invoices not marked paid by provider: {evidence.nonPaidLedgerInvoiceIds.join(', ')}</p> : null}
     {evidence.missingProviderInvoiceIds?.length ? <p className="mt-1 text-rose-700">Local invoices absent from provider history: {evidence.missingProviderInvoiceIds.join(', ')}</p> : null}
   </details>;
