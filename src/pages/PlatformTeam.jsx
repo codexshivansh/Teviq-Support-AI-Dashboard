@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
@@ -159,6 +159,8 @@ function PlatformAudit() {
 }
 
 function WorkspaceScopePermissions({ grant, onClose }) {
+  const heading = useRef(null);
+  useEffect(() => { heading.current?.focus(); }, []);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -198,6 +200,7 @@ function WorkspaceScopePermissions({ grant, onClose }) {
   }, [grant.scopeId, grant.expiresAt, revision]);
 
   async function change(permission, restricted) {
+    heading.current?.focus();
     setBusy(true);
     setNotice("");
     try {
@@ -213,9 +216,9 @@ function WorkspaceScopePermissions({ grant, onClose }) {
   }
 
   const options = data ? [...new Set([...data.eligible, ...data.restricted])] : [];
-  return <section aria-label="Workspace read permissions" className="mt-3 space-y-2 rounded-xl border border-line p-3">
+  return <section id={`workspace-permissions-${grant.scopeId}`} aria-label="Workspace read permissions" className="mt-3 space-y-2 rounded-xl border border-line p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold text-ink">Workspace read permissions</h3>
+      <h3 ref={heading} tabIndex={-1} className="font-semibold text-ink">Workspace read permissions</h3>
       <Button disabled={busy} variant="secondary" onClick={onClose}>Close permissions</Button>
     </div>
     {!data && !error && <p role="status" className="text-sm text-muted">Checking permissions…</p>}
@@ -242,6 +245,7 @@ function WorkspaceScopePermissions({ grant, onClose }) {
 function WorkspaceScopeControls({ members, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
   const [permissionScope, setPermissionScope] = useState(null);
+  const permissionsOpener = useRef(null);
   const [page, setPage] = useState(null);
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -329,12 +333,24 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="break-all text-sm">{grant.brandId} · {grant.memberId} · Expires {new Date(grant.expiresAt).toLocaleString()}</span>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={busy} variant="secondary" onClick={() => setPermissionScope(grant.scopeId)}>Manage permissions</Button>
+              <Button disabled={busy} variant="secondary" aria-expanded={permissionScope === grant.scopeId}
+                aria-controls={permissionScope === grant.scopeId ? `workspace-permissions-${grant.scopeId}` : undefined}
+                onClick={event => {
+                  if (permissionScope === grant.scopeId) {
+                    setPermissionScope(null);
+                    return;
+                  }
+                  permissionsOpener.current = event.currentTarget;
+                  setPermissionScope(grant.scopeId);
+                }}>Manage permissions</Button>
               <Button disabled={busy} variant="secondary" onClick={() => setScopeId(grant.scopeId)}>Select for revocation</Button>
             </div>
           </div>
           {permissionScope === grant.scopeId &&
-            <WorkspaceScopePermissions key={grant.scopeId} grant={grant} onClose={() => setPermissionScope(null)} />}
+            <WorkspaceScopePermissions key={grant.scopeId} grant={grant} onClose={() => {
+              setPermissionScope(null);
+              permissionsOpener.current?.focus();
+            }} />}
         </li>)}
       </ul>}
       {page?.grants.length === 0 && <p>No current workspace grants.</p>}
