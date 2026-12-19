@@ -285,29 +285,36 @@ export function WorkspaceTeamPanel({ brandId }) {
               onClick={() => setRevision(value => value + 1)}>Refresh delivery status</Button>}
           </div>
           {!invites.length && <p className="text-sm text-muted">No pending invitations.</p>}
-          {invites.map(invite => (
-            <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
-              <div className="min-w-0">
-                <p className="break-all text-sm font-semibold text-ink">{invite.email}</p>
-                <p className="text-sm text-muted">{roles[invite.role]} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
-                {Object.entries(invitationReadPermissions).filter(([permission]) =>
-                  typeof invite.readOverrides?.[permission] === "boolean").map(([permission, label]) =>
-                    <p key={permission} className="text-sm text-muted">{label} read access {invite.readOverrides[permission] ? "allowed" : "denied"}</p>)}
+          {invites.map(invite => {
+            const overrides = Object.entries(invitationReadPermissions).filter(([permission]) =>
+              typeof invite.readOverrides?.[permission] === "boolean");
+            const mustReissue = overrides.length > 0 && Boolean(seatLimit) && !canSetOverrides;
+            return (
+              <div key={invite.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
+                <div className="min-w-0">
+                  <p className="break-all text-sm font-semibold text-ink">{invite.email}</p>
+                  <p className="text-sm text-muted">{roles[invite.role]} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
+                  {overrides.map(([permission, label]) =>
+                      <p key={permission} className="text-sm text-muted">{label} read access {invite.readOverrides[permission] ? "allowed" : "denied"}</p>)}
 
-                {invite.emailDelivery && <p className="text-xs text-muted">{{
-                  queued: "Test email queued", accepted: "Accepted by the email provider", needs_review: "Email delivery needs review"
-                }[invite.emailDelivery]}</p>}
+                  {mustReissue && <p className="text-sm text-muted">
+                    Your current plan uses role defaults. Revoke this invitation and create a new one for this email.
+                  </p>}
+                  {invite.emailDelivery && <p className="text-xs text-muted">{{
+                    queued: "Test email queued", accepted: "Accepted by the email provider", needs_review: "Email delivery needs review"
+                  }[invite.emailDelivery]}</p>}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={busy || loading || mustReissue}
+                    onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id), "New invitation code created.")}>Replace code</Button>
+                  {emailTestRecipient && invite.email === emailTestRecipient && <Button variant="secondary" disabled={busy || loading || mustReissue}
+                    onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id, "email"), "Test email queued.")}>Resend test email</Button>}
+                  <Button variant="danger" disabled={busy || loading}
+                    onClick={() => void mutate(() => api.revokeWorkspaceInvitation(brandId, invite.id), "Invitation revoked.")}>Revoke</Button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" disabled={busy || loading}
-                  onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id), "New invitation code created.")}>Replace code</Button>
-                {emailTestRecipient && invite.email === emailTestRecipient && <Button variant="secondary" disabled={busy || loading}
-                  onClick={() => void mutate(() => api.resendWorkspaceInvitation(brandId, invite.id, "email"), "Test email queued.")}>Resend test email</Button>}
-                <Button variant="danger" disabled={busy || loading}
-                  onClick={() => void mutate(() => api.revokeWorkspaceInvitation(brandId, invite.id), "Invitation revoked.")}>Revoke</Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
         <details className="rounded-xl border border-line px-3 py-2">
           <summary className="cursor-pointer text-sm font-semibold text-ink">Membership activity</summary>
