@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Send, UserRound } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { Card } from "../components/Card";
@@ -6,28 +6,87 @@ import { Button } from "../components/Button";
 import { ErrorState } from "../components/States";
 import { api } from "../services/api";
 import { workspaceTeamAvailable } from "../lib/workspaceTeam";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
+import { useVisibleTab } from "../hooks/useVisibleTab";
 
-export function Playground({ brandId, onBrandChange, workspaceRole }) {
+const defaultQuestion = "Suggest earbuds for calls";
+const accessDenied = "You do not have access to this workspace’s AI Playground.";
+const accessUnavailable = "AI Playground access could not be verified.";
+
+export function Playground(props) {
   const teamMode = workspaceTeamAvailable();
-  const allowed = !teamMode || ["owner", "admin"].includes(workspaceRole);
-  const [message, setMessage] = useState("Suggest earbuds for calls");
+  const visibleRevision = useVisibleTab();
+  if (teamMode && visibleRevision === null) return null;
+  return <PlaygroundContent {...props} teamMode={teamMode}
+    key={teamMode ? JSON.stringify([props.brandId, props.workspaceRole, visibleRevision]) : "legacy"} />;
+}
+
+function PlaygroundContent({ brandId, onBrandChange, workspaceRole, teamMode }) {
+  const roleAllowed = !teamMode || ["owner", "admin"].includes(workspaceRole);
+  const [access, setAccess] = useState({ allowed: !teamMode, error: "" });
+  const [revision, setRevision] = useState(0);
+  const [message, setMessage] = useState(defaultQuestion);
   const [response, setResponse] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const sessions = useRef({});
-  const requestVersion = useRef(0);
+  const pendingChat = useRef(null);
+  const pendingAccess = useRef(null);
 
   useEffect(() => {
-    requestVersion.current++;
     setResponse(null);
     setError("");
     setLoading(false);
-  }, [brandId, allowed]);
+    return () => {
+      pendingChat.current?.abort();
+      pendingChat.current = null;
+    };
+  }, [brandId]);
+
+  const clearPrivateState = useCallback(message => {
+    pendingAccess.current?.abort();
+    pendingAccess.current = null;
+    pendingChat.current?.abort();
+    pendingChat.current = null;
+    delete sessions.current[brandId];
+    setLoading(false);
+    setResponse(null);
+    setMessage(defaultQuestion);
+    setError("");
+    setAccess({ allowed: false, error: message });
+  }, [brandId]);
+
+  useEffect(() => {
+    if (!teamMode || !roleAllowed) return;
+    function check() {
+      if (pendingAccess.current || document.visibilityState !== "visible") return;
+      const controller = startWorkspaceAccessCheck(() => clearPrivateState(accessUnavailable));
+      pendingAccess.current = controller;
+      api.checkPlaygroundAccess(brandId, controller.signal).then(() => {
+        if (!controller.signal.aborted) setAccess({ allowed: true, error: "" });
+      }).catch(failure => {
+        if (!controller.signal.aborted) {
+          clearPrivateState([401, 403].includes(failure.status) ? accessDenied : accessUnavailable);
+        }
+      }).finally(() => {
+        controller.finish();
+        if (pendingAccess.current === controller) pendingAccess.current = null;
+      });
+    }
+    check();
+    const timer = window.setInterval(check, 30000);
+    return () => {
+      pendingAccess.current?.abort();
+      pendingAccess.current = null;
+      window.clearInterval(timer);
+    };
+  }, [brandId, clearPrivateState, revision, roleAllowed, teamMode]);
 
   async function submit(nextMessage = message) {
     const clean = nextMessage.trim();
-    if (!allowed || !clean) return;
-    const version = ++requestVersion.current;
+    if (!roleAllowed || !access.allowed || !clean || pendingChat.current) return;
+    const request = new AbortController();
+    pendingChat.current = request;
 
     setMessage(clean);
     setLoading(true);
@@ -39,17 +98,25 @@ export function Playground({ brandId, onBrandChange, workspaceRole }) {
         brandId,
         message: clean,
         sessionToken: sessions.current[brandId],
-        teamMode
+        teamMode,
+        signal: request.signal
       });
-      if (version !== requestVersion.current) return;
+      if (request.signal.aborted) return;
       sessions.current[brandId] = data.sessionToken;
       setResponse(data);
     } catch (err) {
-      if (version !== requestVersion.current) return;
+      if (request.signal.aborted) return;
+      if (teamMode && [401, 403].includes(err.status)) {
+        clearPrivateState(accessDenied);
+        return;
+      }
       if (err.status === 401 || err.status === 403) delete sessions.current[brandId];
       setError(err.status === 403 ? "You do not have access to this workspace’s AI Playground." : err.message);
     } finally {
-      if (version === requestVersion.current) setLoading(false);
+      if (pendingChat.current === request) {
+        pendingChat.current = null;
+        setLoading(false);
+      }
     }
   }
 
@@ -63,7 +130,16 @@ export function Playground({ brandId, onBrandChange, workspaceRole }) {
         onBrandChange={onBrandChange}
       />
 
-      {!allowed ? <Card><p className="text-sm text-muted">Workspace owners and admins can use AI Playground.</p></Card> :
+      {!roleAllowed ? <Card><p className="text-sm text-muted">Workspace owners and admins can use AI Playground.</p></Card> :
+      !access.allowed ? <Card className="space-y-3">
+        {access.error ? <>
+          <p role="alert" className="text-sm text-ink">{access.error}</p>
+          <Button variant="secondary" onClick={() => {
+            setAccess({ allowed: false, error: "" });
+            setRevision(value => value + 1);
+          }}>Check Playground access again</Button>
+        </> : <p role="status" className="text-sm text-muted">Checking AI Playground access…</p>}
+      </Card> :
       <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
         <Card>
           <label htmlFor="playground-question" className="text-sm font-semibold text-ink">Customer question</label>

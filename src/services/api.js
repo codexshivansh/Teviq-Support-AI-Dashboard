@@ -508,10 +508,14 @@ export const api = {
       method: "POST"
     });
   },
-  chat({ brandId, message, sessionToken, teamMode = false }) {
+  checkPlaygroundAccess(brandId, signal) {
+    return request(`/api/chat/playground/${encodeURIComponent(brandId)}/access`, { requiresAuth: true, cache: "no-store", signal });
+  },
+  chat({ brandId, message, sessionToken, teamMode = false, signal }) {
     return request(teamMode ? "/api/chat/playground" : "/api/chat", {
       requiresAuth: teamMode,
       method: "POST",
+      signal,
       body: JSON.stringify({
         brandId,
         message,
