@@ -87,6 +87,7 @@ function PlatformAudit() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!request) return;
     const controller = new AbortController();
     api.platformTeamAudit(request.cursor, controller.signal).then(result => {
       if (controller.signal.aborted) return;
@@ -104,7 +105,20 @@ function PlatformAudit() {
     return () => controller.abort();
   }, [request]);
 
+  useEffect(() => {
+    function refreshOnVisibility() {
+      const visible = document.visibilityState === "visible";
+      setPage(emptyPage);
+      setError("");
+      setLoading(visible);
+      setRequest(visible ? { cursor: null } : null);
+    }
+    document.addEventListener("visibilitychange", refreshOnVisibility);
+    return () => document.removeEventListener("visibilitychange", refreshOnVisibility);
+  }, []);
+
   function load(cursor) {
+    if (!cursor) setPage(emptyPage);
     setLoading(true);
     setError("");
     setRequest({ cursor });
