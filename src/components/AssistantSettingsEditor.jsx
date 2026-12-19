@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 
 export const assistantToneLabels = {
@@ -18,8 +18,24 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
+  const opener = useRef(null);
+  const formElement = useRef(null);
+  const recover = useRef(null);
+  const focusRecovery = useRef(false);
   const read = useRef(null);
   const save = useRef(null);
+
+  function reportError(message) {
+    focusRecovery.current = formElement.current?.contains(document.activeElement) === true;
+    setForm(null);
+    setError(message);
+  }
+
+  useLayoutEffect(() => {
+    if (!error || !focusRecovery.current) return;
+    focusRecovery.current = false;
+    recover.current?.focus();
+  }, [error]);
 
   useEffect(() => {
     if (!open) return;
@@ -33,8 +49,7 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
       timeout = setTimeout(() => {
         if (request.signal.aborted) return;
         request.abort();
-        setForm(null);
-        setError("Assistant settings access could not be checked.");
+        reportError("Assistant settings access could not be checked.");
       }, 10000);
       loadSettings(brandId, request.signal).then(settings => {
         if (request.signal.aborted) return;
@@ -44,8 +59,7 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
           : settingsForm(settings, current ? "Settings changed. The latest values are shown." : ""));
       }).catch(failure => {
         if (request.signal.aborted) return;
-        setForm(null);
-        setError(errorText(failure));
+        reportError(errorText(failure));
       }).finally(() => {
         if (read.current === request) clearTimeout(timeout);
       });
@@ -87,8 +101,7 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
     const timeout = setTimeout(() => {
       if (request.signal.aborted) return;
       request.abort();
-      setForm(null);
-      setError("The save could not be confirmed. Reload the current settings.");
+      reportError("The save could not be confirmed. Reload the current settings.");
       setSaving(false);
     }, 10000);
     setSaving(true);
@@ -102,8 +115,7 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
       if (!request.signal.aborted) setForm(settingsForm(result, "Assistant settings saved."));
     } catch (failure) {
       if (request.signal.aborted) return;
-      setForm(null);
-      setError(failure.status === 409
+      reportError(failure.status === 409
         ? "Someone changed these settings. Reload the latest values before saving."
         : errorText(failure));
     } finally {
@@ -114,7 +126,8 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
   }
 
   return <section className="space-y-2" aria-label="Assistant settings">
-    <Button variant="secondary" aria-expanded={open} disabled={saving} onClick={() => {
+    <Button ref={opener} variant="secondary" aria-expanded={open} aria-disabled={saving} onClick={() => {
+      if (saving) return;
       setOpen(value => !value);
       setForm(null);
       setError("");
@@ -122,12 +135,13 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
     {open && !form && !error && <p role="status" className="text-sm text-muted">Checking assistant settings…</p>}
     {open && error && <div className="space-y-2">
       <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
-      <Button variant="secondary" onClick={() => {
+      <Button ref={recover} variant="secondary" onClick={() => {
+        opener.current?.focus();
         setError("");
         setRevision(value => value + 1);
       }}>Reload assistant settings</Button>
     </div>}
-    {open && form && <form className="space-y-3" onSubmit={submit}>
+    {open && form && <form ref={formElement} className="space-y-3" onSubmit={submit}>
       <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1 text-sm">
           <label htmlFor={formId + "-tone"}>AI support reply tone</label>
@@ -146,7 +160,10 @@ export function AssistantSettingsEditor({ brandId, loadSettings, updateSettings,
         </div>
       </fieldset>
       {form.notice && <p role="status" className="text-sm text-muted">{form.notice}</p>}
-      <Button type="submit" disabled={saving || !(toneChanged || languageChanged)}>{saving ? "Saving…" : "Save assistant settings"}</Button>
+      <Button type="submit" aria-disabled={saving || !(toneChanged || languageChanged)}
+        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-55">
+        {saving ? "Saving…" : "Save assistant settings"}
+      </Button>
     </form>}
     {open && form && loadHistory &&
       <AssistantSettingsHistory brandId={brandId} version={form.settings.version} loadHistory={loadHistory}

@@ -390,7 +390,7 @@ export function Settings({ brandId, onBrandChange, workspaceRole }) {
       {(brandsError || error) && !busy ? <ErrorState message={brandsError || error} /> : null}
 
       {!busy && !brandsError && !error && settings ? (
-      <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         <div className="space-y-5">
           {workspaceTeamAvailable() && ["owner", "admin"].includes(workspaceRole) && !isDemoSession &&
             <Card className="space-y-3">
