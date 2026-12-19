@@ -643,6 +643,47 @@ function PlatformTeamContent({ onSignOut, billingReview }) {
     return () => controller.abort();
   }, [billingPage, revision]);
 
+  const activeRole = profile?.role;
+  useEffect(() => {
+    if (!activeRole) return;
+    let pending;
+    let deadline;
+    function hide(error) {
+      setProfile(null);
+      setNotice("");
+      setError(error);
+    }
+    const timer = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      deadline = window.setTimeout(() => {
+        controller.abort();
+        hide("Platform access could not be verified. Check access again.");
+      }, 8000);
+      try {
+        const current = await api.platformTeamProfile(controller.signal);
+        if (!controller.signal.aborted && current?.role !== activeRole) {
+          setProfile(null);
+          setNotice("");
+          setSelectedWorkspaceId(null);
+          setConfirmId(null);
+          setRevision(value => value + 1);
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted) hide(errorText(failure));
+      } finally {
+        window.clearTimeout(deadline);
+        pending = null;
+      }
+    }, 30000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(deadline);
+      pending?.abort();
+    };
+  }, [activeRole]);
+
   async function more(kind) {
     setBusy(true);
     setError("");
