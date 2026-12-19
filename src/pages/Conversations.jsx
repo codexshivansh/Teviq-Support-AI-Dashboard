@@ -348,7 +348,11 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
           {teamAssignees.map(({ userId }) => <option key={userId} value={`member:${userId}`}>{userId}</option>)}
         </select>
       </label>}
-      {!teamInbox && <ChannelReviewQueue key={brandId} brandId={brandId} isTeviqAdmin={isTeviqAdmin} />}
+      {(!teamInbox || canManageConversations) && <ChannelReviewQueue
+        key={`${brandId}:${workspaceRole ?? 'legacy'}`}
+        brandId={brandId}
+        isTeviqAdmin={!teamInbox && isTeviqAdmin}
+      />}
 
       {loading ? <LoadingState label="Loading conversations" /> : null}
       {error && !loading ? <ErrorState message={error} /> : null}

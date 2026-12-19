@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { Button } from './Button';
 
@@ -14,21 +14,43 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
   const [manualReply, setManualReply] = useState('');
   const [sent, setSent] = useState(false);
 
+  const reviewGeneration = useRef(0);
+
+  function clearReview() {
+    reviewGeneration.current += 1;
+    setQueue({ items: [], nextCursor: null });
+    setSelected(null);
+    setReason('');
+    setManualReply('');
+    setConfirmed(false);
+    setSent(false);
+  }
+
   useEffect(() => {
     let alive = true;
     let loading = false;
     async function refresh() {
       if (loading || document.hidden) return;
       loading = true;
+      const generation = reviewGeneration.current;
       try {
         const data = await api.getChannelReviewQueue(brandId, cursor);
-        if (alive) { setQueue(data); setError(''); }
-      } catch (err) { if (alive) setError(err.message || 'Could not load delivery review.'); }
+        if (alive && generation === reviewGeneration.current) { setQueue(data); setError(''); }
+      } catch (err) {
+        if (!alive || generation !== reviewGeneration.current) return;
+        if (err.status === 401 || err.status === 403) clearReview();
+        setError(err.message || 'Could not load delivery review.');
+      }
       finally { loading = false; }
     }
     refresh();
+    document.addEventListener('visibilitychange', refresh);
     const timer = setInterval(refresh, 30000);
-    return () => { alive = false; clearInterval(timer); };
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', refresh);
+      clearInterval(timer);
+    };
   }, [brandId, cursor, revision]);
 
   async function act(action) {
@@ -41,7 +63,10 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
     try {
       await api.reviewChannelMessage(brandId, selected.id, { action, reason, confirmedNotDelivered: confirmed });
       setSelected(null); setReason(''); setConfirmed(false); setRevision(value => value + 1);
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) clearReview();
+      setError(err.message);
+    }
     finally { setBusy(false); }
   }
 
@@ -52,7 +77,10 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
       if (selected.channel === 'whatsapp') await api.sendWhatsAppMessage(brandId, selected.customer_id, manualReply.trim());
       else await api.sendInstagramMessage(brandId, selected.customer_id, manualReply.trim());
       setSent(true); setManualReply('');
-    } catch (err) { setError(`${err.message} Check the provider conversation before retrying if delivery is uncertain.`); }
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) clearReview();
+      setError(`${err.message} Check the provider conversation before retrying if delivery is uncertain.`);
+    }
     finally { setBusy(false); }
   }
 
