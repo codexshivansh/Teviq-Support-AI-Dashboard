@@ -499,7 +499,7 @@ test("a visible workspace directory keeps only currently verified grants", { tim
         stalled.resolve();
         await restore.promise;
       }
-      json = { brandIds: ["second"] };
+      json = { brandIds: ["second"], grants: [{ brandId: "second", expiresAt: expire }] };
     }
     assert.ok(json, url.pathname);
     await route.fulfill({ json, headers });
@@ -524,4 +524,60 @@ test("a visible workspace directory keeps only currently verified grants", { tim
   await page.getByRole("button", { name: "Check access again" }).click();
   await retainedName.waitFor();
   assert.equal(await oldName.count(), 0);
+});
+
+test("a visible workspace directory stops displaying a grant at the latest verified deadline", { timeout: 15000 }, async t => {
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const start = new Date("2026-12-19T22:00:00Z");
+  await page.clock.install({ time: start });
+  const expiresAfter = seconds => new Date(start.getTime() + seconds * 1000).toISOString();
+  let refreshes = 0;
+  await page.route("**/api/platform-team/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/api/platform-team")[1];
+    if (path === "/workspaces/revalidate") {
+      assert.deepEqual(request.postDataJSON(), { brandIds: ["timed"] });
+      const expiresAt = expiresAfter(++refreshes === 1 ? 90 : 70);
+      return route.fulfill({ json: { brandIds: ["timed"], grants: [{ brandId: "timed", expiresAt }] } });
+    }
+    const data = {
+      "/me": { role: "technical_admin" },
+      "/owner-transfers": { transfers: [] },
+      "/workspaces": { workspaces: [{ brandId: "timed", name: "Time-limited workspace", expiresAt: expiresAfter(40) }] }
+    }[path];
+    assert.ok(data, path);
+    return route.fulfill({ json: data });
+  });
+  await page.goto(new URL("/tests/fixtures/platform-workspace-scope.html", server.resolvedUrls.local[0]).href);
+  const workspace = page.getByText("Time-limited workspace", { exact: true });
+  await workspace.waitFor();
+  const firstRefresh = page.waitForResponse("**/api/platform-team/workspaces/revalidate");
+  await page.clock.fastForward(31000);
+  await firstRefresh;
+  const expiryLabel = async seconds => {
+    const date = await page.evaluate(iso => new Date(iso).toLocaleString(), expiresAfter(seconds));
+    await page.getByText("Access expires " + date, { exact: true }).waitFor();
+  };
+  await expiryLabel(90);
+  await page.clock.fastForward(10000);
+  assert.equal(await workspace.count(), 1);
+
+  const secondRefresh = page.waitForResponse("**/api/platform-team/workspaces/revalidate");
+  await page.clock.fastForward(20000);
+  await secondRefresh;
+  await expiryLabel(70);
+  await page.clock.fastForward(10000);
+  await workspace.waitFor({ state: "detached" });
+  await page.getByText("No workspace grants are active.", { exact: true }).waitFor();
+  assert.equal(refreshes, 2);
 });

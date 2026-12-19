@@ -763,6 +763,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
   const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
+  const [directoryNow, setDirectoryNow] = useState(Date.now);
   const [members, setMembers] = useState(emptyPage);
   const [filteredMembers, setFilteredMembers] = useState(null);
   const [countsRevision, setCountsRevision] = useState(0);
@@ -778,6 +779,16 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
   const [transfers, setTransfers] = useState([]);
   const [recipientId, setRecipientId] = useState("");
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(null);
+  const visibleWorkspaces = directory.items.filter(item => Date.parse(item.expiresAt) > directoryNow);
+
+  useEffect(() => {
+    const nextExpiry = Math.min(...directory.items.map(item => Date.parse(item.expiresAt))
+      .filter(expiry => expiry > directoryNow));
+    if (!Number.isFinite(nextExpiry)) return;
+    const timeout = window.setTimeout(() => setDirectoryNow(Date.now()),
+      Math.max(0, Math.min(nextExpiry - Date.now(), 86400000)));
+    return () => window.clearTimeout(timeout);
+  }, [directory, directoryNow]);
 
   useEffect(() => {
     const controller = startWorkspaceAccessCheck(() => {
@@ -800,6 +811,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
           api.platformOwnerTransfers(controller.signal)
         ]);
         if (controller.signal.aborted) return;
+        setDirectoryNow(Date.now());
         setDirectory({ items: workspaces.workspaces, next: workspaces.next });
         setMembers(staff ? { items: staff.members, next: staff.next } : emptyPage);
         setFilteredMembers(null);
@@ -818,16 +830,26 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
 
   const revalidateDirectory = useEffectEvent(async signal => {
     if (billingPage || !directory.items.length) return;
-    const brandIds = directory.items.map(item => item.brandId);
-    const denied = new Set(brandIds);
+    const entries = new Map(directory.items.map(item => [item.brandId, item]));
+    const brandIds = [...entries.keys()];
+    const deadlines = new Map();
     for (let start = 0; start < brandIds.length; start += 50) {
       const page = await api.revalidatePlatformWorkspaceDirectory(brandIds.slice(start, start + 50), signal);
       if (signal.aborted) return;
-      for (const id of page.brandIds) denied.delete(id);
+      const grants = page.grants ?? page.brandIds.map(brandId => ({ brandId, expiresAt: entries.get(brandId)?.expiresAt }));
+      for (const { brandId, expiresAt } of grants) deadlines.set(brandId, expiresAt);
     }
-    if (!denied.size) return;
-    setDirectory(current => ({ ...current, items: current.items.filter(item => !denied.has(item.brandId)) }));
-    setSelectedWorkspaceId(current => denied.has(current) ? null : current);
+    const denied = brandIds.filter(id => !deadlines.has(id));
+    const updated = brandIds.some(id => deadlines.get(id) !== entries.get(id).expiresAt);
+    setDirectoryNow(Date.now());
+    if (!updated) return;
+    setDirectory(current => ({ ...current, items: current.items.flatMap(item => {
+      if (entries.get(item.brandId) !== item) return [item];
+      const expiresAt = deadlines.get(item.brandId);
+      if (!expiresAt) return [];
+      return [item.expiresAt === expiresAt ? item : { ...item, expiresAt }];
+    }) }));
+    setSelectedWorkspaceId(current => denied.includes(current) ? null : current);
   });
 
   const activeRole = profile?.role;
@@ -879,6 +901,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
     try {
       if (kind === "workspaces") {
         const page = await api.platformTeamWorkspaces(directory.next);
+        setDirectoryNow(Date.now());
         setDirectory(current => current === directory
           ? { items: [...current.items, ...page.workspaces], next: page.next }
           : current);
@@ -1016,8 +1039,8 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
 
       {profile && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Assigned workspaces</h2>
-        {directory.items.length ? <ul className="divide-y divide-line">
-          {directory.items.map(workspace => <li key={workspace.brandId} className="flex flex-wrap justify-between gap-2 py-2">
+        {visibleWorkspaces.length ? <ul className="divide-y divide-line">
+          {visibleWorkspaces.map(workspace => <li key={workspace.brandId} className="flex flex-wrap justify-between gap-2 py-2">
             <span className="font-medium text-ink">{workspace.name}</span>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted">Access expires {new Date(workspace.expiresAt).toLocaleString()}</span>
@@ -1028,7 +1051,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
         {directory.next && <Button variant="secondary" disabled={busy} onClick={() => void more("workspaces")}>Load more workspaces</Button>}
       </Card>}
 
-      {profile && selectedWorkspaceId && directory.items.some(item => item.brandId === selectedWorkspaceId) &&
+      {profile && selectedWorkspaceId && visibleWorkspaces.some(item => item.brandId === selectedWorkspaceId) &&
         <WorkspaceSetupStatus key={selectedWorkspaceId} brandId={selectedWorkspaceId}
           role={profile.role} onClose={() => setSelectedWorkspaceId(null)} />}
 
