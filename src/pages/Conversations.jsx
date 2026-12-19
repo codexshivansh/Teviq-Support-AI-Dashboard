@@ -385,6 +385,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       {(!teamInbox || (canManageConversations && !checkingAccess)) && <ChannelReviewQueue
         key={`${brandId}:${workspaceRole ?? 'legacy'}`}
         brandId={brandId}
+        teamMode={teamInbox}
         isTeviqAdmin={!teamInbox && isTeviqAdmin}
       />}
 

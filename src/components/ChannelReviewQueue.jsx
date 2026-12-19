@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { Button } from './Button';
+import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 
-export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
+export function ChannelReviewQueue({ brandId, isTeviqAdmin, teamMode }) {
   const [queue, setQueue] = useState({ items: [], nextCursor: null });
   const [error, setError] = useState('');
-  const [selected, setSelected] = useState(null);
+  const [selectionId, setSelectionId] = useState(null);
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -15,73 +16,123 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
   const [sent, setSent] = useState(false);
 
   const reviewGeneration = useRef(0);
+  const accessGeneration = useRef(0);
+  const replyAttempt = useRef(null);
+  const inFlightAction = useRef(false);
+  const selected = queue.items.find(item => item.id === selectionId);
 
-  function clearReview() {
+  function chooseReview(id) {
     reviewGeneration.current += 1;
-    setQueue({ items: [], nextCursor: null });
-    setSelected(null);
+    setSelectionId(id);
     setReason('');
     setManualReply('');
     setConfirmed(false);
     setSent(false);
   }
 
+  function clearReview() {
+    accessGeneration.current += 1;
+    setQueue({ items: [], nextCursor: null });
+    chooseReview(null);
+  }
+
   useEffect(() => {
-    let alive = true;
-    let loading = false;
+    if (selectionId !== null && !selected) chooseReview(null);
+  }, [selectionId, selected]);
+
+  useEffect(() => {
+    let request;
     async function refresh() {
-      if (loading || document.hidden) return;
-      loading = true;
-      const generation = reviewGeneration.current;
+      if (request || document.hidden) return;
+      const controller = teamMode ? startWorkspaceAccessCheck(() => {
+        request = null;
+        clearReview();
+        setError('Delivery review access could not be checked.');
+      }) : new AbortController();
+      request = controller;
+      const generation = accessGeneration.current;
       try {
-        const data = await api.getChannelReviewQueue(brandId, cursor);
-        if (alive && generation === reviewGeneration.current) { setQueue(data); setError(''); }
+        const data = await api.getChannelReviewQueue(brandId, cursor, controller.signal);
+        if (!controller.signal.aborted && generation === accessGeneration.current) {
+          setQueue(data);
+          setError('');
+        }
       } catch (err) {
-        if (!alive || generation !== reviewGeneration.current) return;
-        if (err.status === 401 || err.status === 403) clearReview();
+        if (controller.signal.aborted || generation !== accessGeneration.current) return;
+        if (teamMode || err.status === 401 || err.status === 403) clearReview();
         setError(err.message || 'Could not load delivery review.');
+      } finally {
+        controller.finish?.();
+        if (!controller.signal.aborted) request = null;
       }
-      finally { loading = false; }
     }
     refresh();
     document.addEventListener('visibilitychange', refresh);
     const timer = setInterval(refresh, 30000);
     return () => {
-      alive = false;
+      request?.abort();
       document.removeEventListener('visibilitychange', refresh);
       clearInterval(timer);
     };
-  }, [brandId, cursor, revision]);
+  }, [brandId, cursor, revision, teamMode]);
 
   async function act(action) {
-    if (!selected || busy) return;
+    if (!selected || inFlightAction.current) return;
     const confirmation = action === 'retry_reply'
       ? 'Send the saved reply again? Only continue if you checked the provider records and confirmed it was not delivered.'
       : 'Mark this event handled? This sends no message and allows later queued messages in this conversation to continue.';
     if (!window.confirm(confirmation)) return;
+    const generation = reviewGeneration.current;
+    inFlightAction.current = true;
     setBusy(true);
     try {
       await api.reviewChannelMessage(brandId, selected.id, { action, reason, confirmedNotDelivered: confirmed });
-      setSelected(null); setReason(''); setConfirmed(false); setRevision(value => value + 1);
+      if (generation !== reviewGeneration.current) return;
+      chooseReview(null);
+      setRevision(value => value + 1);
     } catch (err) {
-      if (err.status === 401 || err.status === 403) clearReview();
+      if (generation !== reviewGeneration.current) return;
+      if ([401, 403].includes(err.status)) clearReview();
+      if (err.data?.error === 'review_state_changed') {
+        chooseReview(null);
+        setRevision(value => value + 1);
+      }
       setError(err.message);
+    } finally {
+      inFlightAction.current = false;
+      setBusy(false);
     }
-    finally { setBusy(false); }
   }
 
   async function sendManualReply() {
-    if (!selected || !manualReply.trim() || busy) return;
-    setBusy(true); setError('');
+    const text = manualReply.trim();
+    if (!selected || !text || inFlightAction.current) return;
+    const generation = reviewGeneration.current;
+    const key = JSON.stringify([selected.id, text]);
+    if (replyAttempt.current?.key !== key) replyAttempt.current = { key, requestId: crypto.randomUUID() };
+    const reviewId = teamMode ? String(selected.id) : undefined;
+    const { requestId } = replyAttempt.current;
+    const send = selected.channel === 'whatsapp' ? api.sendWhatsAppMessage : api.sendInstagramMessage;
+    inFlightAction.current = true;
+    setBusy(true);
+    setError('');
     try {
-      if (selected.channel === 'whatsapp') await api.sendWhatsAppMessage(brandId, selected.customer_id, manualReply.trim());
-      else await api.sendInstagramMessage(brandId, selected.customer_id, manualReply.trim());
-      setSent(true); setManualReply('');
+      await send(brandId, selected.customer_id, text, requestId, reviewId);
+      if (generation !== reviewGeneration.current) return;
+      setSent(true);
+      setManualReply('');
     } catch (err) {
-      if (err.status === 401 || err.status === 403) clearReview();
-      setError(`${err.message} Check the provider conversation before retrying if delivery is uncertain.`);
+      if (generation !== reviewGeneration.current) return;
+      if ([401, 403].includes(err.status)) clearReview();
+      if (err.data?.error === 'review_state_changed') {
+        chooseReview(null);
+        setRevision(value => value + 1);
+      }
+      setError(err.message || 'Could not confirm the reply. Check the provider conversation before retrying.');
+    } finally {
+      inFlightAction.current = false;
+      setBusy(false);
     }
-    finally { setBusy(false); }
   }
 
   return <details className="mb-5 shrink-0 rounded-2xl border border-line bg-white/70 p-4 text-ink dark:bg-white/5">
@@ -93,7 +144,7 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
       {queue.items.map(item => <div key={item.id} className="rounded-xl border border-line p-3">
         <p className="text-xs text-muted">{item.channel} · {item.customer_id}</p>
         <p className="mt-1 whitespace-pre-wrap break-words text-sm">{item.message}</p>
-        <Button className="mt-2" disabled={busy} onClick={() => { setSelected(item); setReason(''); setConfirmed(false); setManualReply(''); setSent(false); }}>Review</Button>
+        <Button className="mt-2" disabled={busy} onClick={() => chooseReview(item.id)}>Review</Button>
       </div>)}
       {selected ? <div className="space-y-3 rounded-xl border border-line p-3">
         <p className="text-sm font-semibold">Review message {selected.id}</p>
@@ -106,12 +157,12 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin }) {
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy || reason.trim().length < 10} onClick={() => act('resolve')}>Mark handled</Button>
           {isTeviqAdmin && selected.reply ? <Button disabled={busy || !confirmed || reason.trim().length < 10} onClick={() => act('retry_reply')}>Resend saved reply</Button> : null}
-          <Button disabled={busy} onClick={() => setSelected(null)}>Cancel</Button>
+          <Button disabled={busy} onClick={() => chooseReview(null)}>Cancel</Button>
         </div>
       </div> : null}
       <div className="flex gap-2">
-        {cursor ? <Button disabled={busy} onClick={() => { setCursor(null); setSelected(null); }}>Newest</Button> : null}
-        {queue.nextCursor ? <Button disabled={busy} onClick={() => { setCursor(queue.nextCursor); setSelected(null); }}>Older messages</Button> : null}
+        {cursor ? <Button disabled={busy} onClick={() => { setCursor(null); chooseReview(null); }}>Newest</Button> : null}
+        {queue.nextCursor ? <Button disabled={busy} onClick={() => { setCursor(queue.nextCursor); chooseReview(null); }}>Older messages</Button> : null}
       </div>
     </div>
   </details>;

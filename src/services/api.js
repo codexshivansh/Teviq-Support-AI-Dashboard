@@ -509,8 +509,8 @@ export const api = {
       })
     });
   },
-  getChannelReviewQueue(brandId, before) {
-    return request(`/api/channel-inbox/${encodeURIComponent(brandId)}${before ? `?before=${encodeURIComponent(before)}` : ''}`, { requiresAuth: true });
+  getChannelReviewQueue(brandId, before, signal) {
+    return request(`/api/channel-inbox/${encodeURIComponent(brandId)}${before ? `?before=${encodeURIComponent(before)}` : ''}`, { requiresAuth: true, signal });
   },
   getConversationHandoff(brandId, channel, customerId, signal) {
     return request(`/api/conversations/${encodeURIComponent(brandId)}/${encodeURIComponent(channel)}/${encodeURIComponent(customerId)}/handoff`, { requiresAuth: true, signal });
@@ -566,11 +566,11 @@ export const api = {
       method: "DELETE"
     });
   },
-  sendInstagramMessage(brandId, customerId, text, requestId) {
+  sendInstagramMessage(brandId, customerId, text, requestId, reviewEventId) {
     return request(`/api/instagram/${brandId}/send`, {
       requiresAuth: true,
       method: "POST",
-      body: JSON.stringify({ customerId, text, requestId })
+      body: JSON.stringify({ customerId, text, requestId, reviewEventId })
     });
   },
   getWhatsAppStatus(brandId) {
@@ -617,11 +617,11 @@ export const api = {
     return request(`/api/conversations/${brandId}?${params.toString()}`, { requiresAuth: true });
   },
   // Send a manual WhatsApp message from the dashboard
-  sendWhatsAppMessage(brandId, to, text, requestId) {
+  sendWhatsAppMessage(brandId, to, text, requestId, reviewEventId) {
     return request('/api/whatsapp/send', {
       method: 'POST',
       requiresAuth: true,
-      body: JSON.stringify({ brandId, to, text, requestId })
+      body: JSON.stringify({ brandId, to, text, requestId, reviewEventId })
     });
   },
   getBrands() {
