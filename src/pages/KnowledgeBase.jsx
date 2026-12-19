@@ -706,7 +706,10 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
       setShowDocumentForm(false);
       setEditingDocumentId("");
       await loadDocuments();
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      if (err.status === 409) await loadDocuments();
+      setError(err.message);
+    }
     finally { setSavingDocument(false); }
   }
 
