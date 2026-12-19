@@ -131,12 +131,10 @@ function PlatformAudit() {
           {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
           {event.permission && <p className="text-sm text-muted">{workspacePermissionLabels[event.permission] || "Workspace permission"}</p>}
           {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
-          {event.memberId && <>
-            <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>
-            <p className="text-sm text-muted">
-              {roleNames[event.previousRole]} ({event.previousStatus}) → {roleNames[event.newRole]} ({event.newStatus})
-            </p>
-          </>}
+          {event.memberId && <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>}
+          {event.action === "platform.member.updated" && <p className="text-sm text-muted">
+            {roleNames[event.previousRole]} ({event.previousStatus}) → {roleNames[event.newRole]} ({event.newStatus})
+          </p>}
         </li>)}
       </ul>}
       {page.next && <Button variant="secondary" disabled={loading} onClick={() => load(page.next)}>
