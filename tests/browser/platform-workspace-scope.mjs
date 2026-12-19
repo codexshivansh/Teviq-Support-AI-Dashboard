@@ -35,13 +35,13 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
     assert.equal(request.headers().authorization, "Bearer qa-browser-token");
     const path = new URL(request.url()).pathname;
     let response;
-    if (path.endsWith("/me")) response = { json: { role: "support_staff" } };
+    if (path.endsWith("/me")) response = { json: { role: "technical_admin" } };
     if (path.endsWith("/owner-transfers")) response = { json: { transfers: [] } };
     if (path.endsWith("/workspaces")) response = { json: { workspaces: includeWorkspace ? [{ brandId: "scope-qa", name: "Scope QA", expiresAt }] : [] } };
     if (path.endsWith("/scope-qa/setup")) {
       setupReads += 1;
       response = allowed
-        ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true } }
+        ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true, shopifyStatus: "error" } }
         : { status: 403, json: { error: "workspace_access_denied" } };
     }
     assert.ok(response, path);
@@ -51,6 +51,8 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   await page.getByRole("button", { name: "View setup status" }).click();
   const status = page.getByText("Installation confirmed", { exact: true });
   await status.waitFor();
+  const shopify = page.getByText("Needs attention", { exact: true });
+  await shopify.waitFor();
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
@@ -59,11 +61,13 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   const openSetup = page.getByRole("button", { name: "View setup status" });
   await openSetup.waitFor();
   assert.equal(await status.count(), 0);
+  assert.equal(await shopify.count(), 0);
   assert.equal(setupReads, 1);
   await openSetup.click();
   await page.getByRole("alert").filter({ hasText: "Platform team access is unavailable for this session." }).waitFor();
   assert.equal(setupReads, 2);
   assert.equal(await status.count(), 0);
+  assert.equal(await shopify.count(), 0);
 
   includeWorkspace = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));

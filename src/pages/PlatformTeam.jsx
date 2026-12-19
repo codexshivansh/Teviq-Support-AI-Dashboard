@@ -4,6 +4,12 @@ import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { api } from "../services/api";
 
+const shopifyStatusLabels = {
+  active: "Connected",
+  disconnected: "Disconnected",
+  error: "Needs attention"
+};
+
 const staffRoles = {
   cofounder_admin: "Co-founder admin",
   technical_admin: "Technical admin",
@@ -556,6 +562,9 @@ function WorkspaceSetupStatus({ brandId, onClose, isPlatformOwner }) {
         <div><dt>Website</dt><dd className="text-muted">{setup.websiteInstallationConfirmed ? "Installation confirmed" : "Installation unconfirmed"}</dd></div>
         <div><dt>WhatsApp</dt><dd className="text-muted">{setup.whatsappConnected ? "Connected" : "Disconnected"}</dd></div>
         <div><dt>Instagram</dt><dd className="text-muted">{setup.instagramConnected ? "Connected" : "Disconnected"}</dd></div>
+        {shopifyStatusLabels[setup.shopifyStatus] && <div>
+          <dt>Shopify</dt><dd className="text-muted">{shopifyStatusLabels[setup.shopifyStatus]}</dd>
+        </div>}
       </dl>
       {setup.onboarding && <dl className="grid gap-2 text-sm sm:grid-cols-2" aria-label="Onboarding confirmations">
         <div><dt>Playground test</dt><dd className="text-muted">{setup.onboarding.playgroundConfirmed ? "Confirmed" : "Awaiting confirmation"}</dd></div>
