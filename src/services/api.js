@@ -441,8 +441,9 @@ export const api = {
       method: "POST"
     });
   },
-  chat({ brandId, message, sessionToken }) {
-    return request("/api/chat", {
+  chat({ brandId, message, sessionToken, teamMode = false }) {
+    return request(teamMode ? "/api/chat/playground" : "/api/chat", {
+      requiresAuth: teamMode,
       method: "POST",
       body: JSON.stringify({
         brandId,

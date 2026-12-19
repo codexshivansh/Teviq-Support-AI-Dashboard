@@ -5,8 +5,11 @@ import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { ErrorState } from "../components/States";
 import { api } from "../services/api";
+import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 
-export function Playground({ brandId, onBrandChange }) {
+export function Playground({ brandId, onBrandChange, workspaceRole }) {
+  const teamMode = workspaceTeamAvailable();
+  const allowed = !teamMode || ["owner", "admin"].includes(workspaceRole);
   const [message, setMessage] = useState("Suggest earbuds for calls");
   const [response, setResponse] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -19,11 +22,11 @@ export function Playground({ brandId, onBrandChange }) {
     setResponse(null);
     setError("");
     setLoading(false);
-  }, [brandId]);
+  }, [brandId, allowed]);
 
   async function submit(nextMessage = message) {
     const clean = nextMessage.trim();
-    if (!clean) return;
+    if (!allowed || !clean) return;
     const version = ++requestVersion.current;
 
     setMessage(clean);
@@ -35,13 +38,16 @@ export function Playground({ brandId, onBrandChange }) {
       const data = await api.chat({
         brandId,
         message: clean,
-        sessionToken: sessions.current[brandId]
+        sessionToken: sessions.current[brandId],
+        teamMode
       });
       if (version !== requestVersion.current) return;
       sessions.current[brandId] = data.sessionToken;
       setResponse(data);
     } catch (err) {
-      if (version === requestVersion.current) setError(err.message);
+      if (version !== requestVersion.current) return;
+      if (err.status === 401 || err.status === 403) delete sessions.current[brandId];
+      setError(err.status === 403 ? "You do not have access to this workspace’s AI Playground." : err.message);
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
@@ -52,15 +58,16 @@ export function Playground({ brandId, onBrandChange }) {
       <PageHeader
         eyebrow="AI test lab"
         title="AI Playground"
-        description="Test customer questions against the live Support Brain using the selected demo brand."
+        description="Test customer questions against the Support Brain for this workspace."
         brandId={brandId}
         onBrandChange={onBrandChange}
       />
 
+      {!allowed ? <Card><p className="text-sm text-muted">Workspace owners and admins can use AI Playground.</p></Card> :
       <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
         <Card>
-          <label className="text-sm font-semibold text-ink">Customer question</label>
-          <textarea
+          <label htmlFor="playground-question" className="text-sm font-semibold text-ink">Customer question</label>
+          <textarea id="playground-question"
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             rows={7}
@@ -81,7 +88,6 @@ export function Playground({ brandId, onBrandChange }) {
             </div>
             <div>
               <p className="text-sm font-semibold text-ink">AI response</p>
-              <p className="text-xs text-muted">Live response from `/api/chat`</p>
             </div>
           </div>
 
@@ -119,7 +125,7 @@ export function Playground({ brandId, onBrandChange }) {
             </div>
           ) : null}
         </Card>
-      </div>
+      </div>}
     </>
   );
 }
