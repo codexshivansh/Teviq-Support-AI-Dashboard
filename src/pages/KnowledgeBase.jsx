@@ -452,7 +452,7 @@ function FaqsTab({
                     <Pencil className="h-4 w-4" />
                     Edit
                   </Button>
-                  <Button variant="danger" onClick={() => onDelete(faq.id)} disabled={deletingId === faq.id}>
+                  <Button variant="danger" onClick={() => onDelete(faq)} disabled={deletingId === faq.id}>
                     <Trash2 className="h-4 w-4" />
                     {deletingId === faq.id ? "Deleting" : "Delete"}
                   </Button>
@@ -739,13 +739,14 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
     setError("");
     try {
       if (editingPolicy) {
-        await api.updateKnowledgePolicy(brandId, editingPolicy.id, policyForm);
+        await api.updateKnowledgePolicy(brandId, editingPolicy.id, { ...policyForm, expectedUpdatedAt: editingPolicy.updatedAt });
       } else {
         await api.createKnowledgePolicy(brandId, policyForm);
       }
       cancelPolicyForm();
       await loadPolicies();
     } catch (err) {
+      if (err.status === 409) await loadPolicies();
       setError(err.message);
     } finally {
       setSavingPolicy(false);
@@ -759,9 +760,10 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
     setDeletingPolicyId(policy.id);
     setError("");
     try {
-      await api.deleteKnowledgePolicy(brandId, policy.id);
+      await api.deleteKnowledgePolicy(brandId, policy.id, policy.updatedAt);
       await loadPolicies();
     } catch (err) {
+      if (err.status === 409) await loadPolicies();
       setError(err.message);
     } finally {
       setDeletingPolicyId("");
@@ -796,26 +798,28 @@ function KnowledgeContent({ brandId, onBrandChange, workspaceRole }) {
     setError("");
     try {
       if (editingFaq) {
-        await api.updateKnowledgeFaq(brandId, editingFaq.id, faqForm);
+        await api.updateKnowledgeFaq(brandId, editingFaq.id, { ...faqForm, expectedUpdatedAt: editingFaq.updatedAt });
       } else {
         await api.createKnowledgeFaq(brandId, faqForm);
       }
       cancelFaqForm();
       await loadFaqs();
     } catch (err) {
+      if (err.status === 409) await loadFaqs();
       setError(err.message);
     } finally {
       setSavingFaq(false);
     }
   }
 
-  async function deleteFaq(faqId) {
-    setDeletingFaqId(faqId);
+  async function deleteFaq(faq) {
+    setDeletingFaqId(faq.id);
     setError("");
     try {
-      await api.deleteKnowledgeFaq(brandId, faqId);
+      await api.deleteKnowledgeFaq(brandId, faq.id, faq.updatedAt);
       await loadFaqs();
     } catch (err) {
+      if (err.status === 409) await loadFaqs();
       setError(err.message);
     } finally {
       setDeletingFaqId("");

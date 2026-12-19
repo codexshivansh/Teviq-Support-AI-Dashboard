@@ -433,8 +433,9 @@ export const api = {
       body: JSON.stringify(payload)
     });
   },
-  deleteKnowledgePolicy(brandId, policyId) {
-    return request(`/api/knowledge/${brandId}/policies/${policyId}`, {
+  deleteKnowledgePolicy(brandId, policyId, expectedUpdatedAt) {
+    const query = expectedUpdatedAt ? "?" + new URLSearchParams({ expectedUpdatedAt }) : "";
+    return request(`/api/knowledge/${brandId}/policies/${policyId}${query}`, {
       requiresAuth: true,
       method: "DELETE"
     });
@@ -457,8 +458,9 @@ export const api = {
       body: JSON.stringify(payload)
     });
   },
-  deleteKnowledgeFaq(brandId, faqId) {
-    return request(`/api/knowledge/${brandId}/faqs/${faqId}`, {
+  deleteKnowledgeFaq(brandId, faqId, expectedUpdatedAt) {
+    const query = expectedUpdatedAt ? "?" + new URLSearchParams({ expectedUpdatedAt }) : "";
+    return request(`/api/knowledge/${brandId}/faqs/${faqId}${query}`, {
       requiresAuth: true,
       method: "DELETE"
     });
