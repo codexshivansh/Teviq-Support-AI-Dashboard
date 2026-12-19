@@ -593,10 +593,10 @@ export const api = {
       requiresAuth: true, method: "PUT", body: JSON.stringify({ assigneeId })
     });
   },
-  getWorkspaceTeamConversations(brandId, channel, scope) {
+  getWorkspaceTeamConversations(brandId, channel, scope, signal) {
     const params = new URLSearchParams({ scope });
     if (channel !== "all") params.set("channel", channel);
-    return request(`/api/conversations/${encodeURIComponent(brandId)}?${params}`, { requiresAuth: true });
+    return request(`/api/conversations/${encodeURIComponent(brandId)}?${params}`, { requiresAuth: true, signal });
   },
   getConversations(brandId, days = null) {
     const timeFilter = days ? `?days=${days}` : "";

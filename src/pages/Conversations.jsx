@@ -192,6 +192,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const activeScope = workspaceRole === "agent" ? "mine" : scope;
   const [selectedId, setSelectedId] = useState(undefined);
   const [allConversations, setAllConversations] = useState([]);
+  const [checkingAccess, setCheckingAccess] = useState(teamInbox);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [replyText, setReplyText] = useState("");
@@ -199,11 +200,12 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
   const [sendError, setSendError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const sendRevision = useRef(0);
+  const inboxEpoch = useRef(0);
   const replyAttempt = useRef(null);
   const replyInFlight = useRef(false);
 
   useEffect(() => {
-    if (!canManageConversations || !brandId) return;
+    if (!canManageConversations || !brandId || checkingAccess) return;
     const controller = new AbortController();
     api.getConversationAssignees(brandId, controller.signal).then(({ assignees }) => {
       if (!controller.signal.aborted) setTeamAssignees(assignees);
@@ -214,37 +216,59 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       }
     });
     return () => controller.abort();
-  }, [brandId, canManageConversations]);
+  }, [brandId, canManageConversations, checkingAccess]);
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 60 * 1000);
     return () => clearInterval(interval);
   }, []);
 
+  function clearTeamInbox() {
+    inboxEpoch.current += 1;
+    setCheckingAccess(true);
+    setAllConversations([]);
+    setTeamAssignees([]);
+    setReplyText("");
+    setSendError("");
+  }
+
   useEffect(() => {
     setLoading(true);
     setError("");
+    if (teamInbox) clearTeamInbox();
     return startConversationPolling({
-      load: () => teamInbox
-        ? api.getWorkspaceTeamConversations(brandId, channelTab, activeScope)
+      load: (signal) => teamInbox
+        ? api.getWorkspaceTeamConversations(brandId, channelTab, activeScope, signal)
         : channelTab === "all" ? api.getConversations(brandId) : api.getConversationsByChannel(brandId, channelTab),
       getRevision: () => sendRevision.current,
       onData: (result) => {
         const incoming = result?.conversations || [];
         setAllConversations(incoming);
-        // Keep the chosen thread stable when another customer messages.
-        setSelectedId((previous) => previous === undefined ? incoming[0]?.id : previous);
+        // A removed assignment must not move an open reply to another customer.
+        setSelectedId((previous) => {
+          if (previous === undefined) return incoming[0]?.id;
+          if (teamInbox && !incoming.some(conversation => conversation.id === previous)) return null;
+          return previous;
+        });
+        setCheckingAccess(false);
+        setLoading(false);
         setNow(Date.now());
         setError("");
       },
       onInitialError: (err) => setError(err.message),
-      onAccessDenied: teamInbox ? () => {
-        setAllConversations([]);
-        setSelectedId(undefined);
-        setReplyText("");
-        setError("Workspace conversation access is unavailable.");
+      onReadError: teamInbox ? (failure) => {
+        clearTeamInbox();
+        setLoading(false);
+        setError([401, 403].includes(failure?.status)
+          ? "Workspace conversation access is unavailable."
+          : "Workspace conversation access could not be checked.");
       } : undefined,
-      onInitialComplete: () => setLoading(false)
+      onHide: teamInbox ? () => {
+        clearTeamInbox();
+        setLoading(true);
+        setError("");
+      } : undefined,
+      onInitialComplete: () => { if (!teamInbox) setLoading(false); }
     });
   }, [brandId, channelTab, teamInbox, activeScope, assignmentRevision]);
 
@@ -262,7 +286,9 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       });
   }, [allConversations, status, intent, search]);
 
-  const selected = selectedId === null ? null : conversations.find((conversation) => conversation.id === selectedId) || conversations[0] || null;
+  const selected = selectedId === null ? null
+    : conversations.find(conversation => conversation.id === selectedId)
+      || (teamInbox && selectedId !== undefined ? null : conversations[0]) || null;
   const replyWindow = useMemo(
     () => getReplyWindowStatus(selected, allConversations, now, selected?.channel),
     [selected, allConversations, now]
@@ -283,6 +309,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       ? replyAttempt.current.requestId : crypto.randomUUID();
     replyAttempt.current = { key, requestId };
     replyInFlight.current = true;
+    const epoch = inboxEpoch.current;
 
     setSending(true);
     sendRevision.current += 1;
@@ -297,6 +324,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
         return;
       }
       replyAttempt.current = null;
+      if (epoch !== inboxEpoch.current) return;
       setReplyText("");
       if (result?.replayed) {
         setAssignmentRevision((revision) => revision + 1);
@@ -316,7 +344,13 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
         )
       );
     } catch (err) {
-      setSendError(err.message || "Failed to send message.");
+      if (epoch !== inboxEpoch.current) return;
+      if (teamInbox && [401, 403].includes(err.status)) {
+        clearTeamInbox();
+        setAssignmentRevision(revision => revision + 1);
+      } else {
+        setSendError(err.message || "Failed to send message.");
+      }
     } finally {
       sendRevision.current += 1;
       replyInFlight.current = false;
@@ -338,7 +372,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
       </div>
 
       <ChannelTabs activeTab={channelTab} onChange={setChannelTab} />
-      {teamInbox && canManageConversations && <label className="mb-3 flex items-center gap-2 text-sm text-ink">
+      {teamInbox && canManageConversations && !checkingAccess && <label className="mb-3 flex items-center gap-2 text-sm text-ink">
         Assignment
         <select value={scope} onChange={event => setScope(event.target.value)}
           className="rounded-xl border border-line bg-transparent px-3 py-2">
@@ -348,7 +382,7 @@ export function Conversations({ brandId, onBrandChange, isTeviqAdmin, workspaceR
           {teamAssignees.map(({ userId }) => <option key={userId} value={`member:${userId}`}>{userId}</option>)}
         </select>
       </label>}
-      {(!teamInbox || canManageConversations) && <ChannelReviewQueue
+      {(!teamInbox || (canManageConversations && !checkingAccess)) && <ChannelReviewQueue
         key={`${brandId}:${workspaceRole ?? 'legacy'}`}
         brandId={brandId}
         isTeviqAdmin={!teamInbox && isTeviqAdmin}

@@ -1,39 +1,86 @@
-// Refresh without replacing the page with a loading screen or overlapping
-// requests. Hidden tabs pause polling and catch up when brought forward.
-export function startConversationPolling({ load, onData, onInitialError, onAccessDenied, onInitialComplete, getRevision = () => 0 }) {
+// Keep one current read. The Team inbox aborts reads when hidden and cannot
+// display a cached snapshot after authorization could not be verified.
+export function startConversationPolling({
+  load, onData, onInitialError, onReadError, onHide, onInitialComplete, getRevision = () => 0
+}) {
   let active = true;
-  let inFlight = false;
+  let current;
+  let deadline;
   let pending = false;
   let initial = true;
 
+  function completeInitial() {
+    if (!initial) return;
+    initial = false;
+    onInitialComplete();
+  }
+
+  function cancel() {
+    clearTimeout(deadline);
+    current?.abort();
+    current = undefined;
+  }
+
   async function refresh() {
-    if (!active || (!initial && document.hidden)) return;
-    if (inFlight) { pending = true; return; }
-    inFlight = true;
+    if (!active || (document.hidden && (onHide || !initial))) return;
+    if (current) {
+      pending = true;
+      return;
+    }
+
+    const request = new AbortController();
+    current = request;
     const revision = getRevision();
+    if (onReadError) {
+      deadline = setTimeout(() => {
+        cancel();
+        pending = false;
+        onReadError();
+        completeInitial();
+      }, 10000);
+    }
+
     try {
-      const result = await load();
-      if (active && revision === getRevision()) onData(result);
-      else if (active) pending = true;
+      const result = await load(request.signal);
+      if (current !== request) return;
+      if (revision === getRevision()) onData(result);
+      else pending = true;
     } catch (error) {
-      if (active && onAccessDenied && (error.status === 401 || error.status === 403)) onAccessDenied();
-      else if (active && initial) onInitialError(error);
+      if (current !== request) return;
+      if (onReadError) onReadError(error);
+      else if (initial) onInitialError(error);
     } finally {
-      inFlight = false;
-      if (active && initial) { initial = false; onInitialComplete(); }
-      if (active && pending) { pending = false; void refresh(); }
+      if (current === request) {
+        clearTimeout(deadline);
+        current = undefined;
+        completeInitial();
+        if (pending) {
+          pending = false;
+          void refresh();
+        }
+      }
     }
   }
 
-  const onVisible = () => { if (!document.hidden) void refresh(); };
-  const interval = setInterval(onVisible, 15000);
-  window.addEventListener("focus", onVisible);
-  document.addEventListener("visibilitychange", onVisible);
+  function onVisibility() {
+    if (!document.hidden) {
+      void refresh();
+    } else if (onHide) {
+      cancel();
+      pending = false;
+      onHide();
+    }
+  }
+
+  const interval = setInterval(refresh, 15000);
+  window.addEventListener("focus", refresh);
+  document.addEventListener("visibilitychange", onVisibility);
   void refresh();
   return () => {
     active = false;
+    cancel();
     clearInterval(interval);
-    window.removeEventListener("focus", onVisible);
-    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("focus", refresh);
+    document.removeEventListener("visibilitychange", onVisibility);
   };
 }
