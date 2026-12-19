@@ -3,14 +3,19 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("returning to a platform workspace rechecks access and hides revoked setup data", async t => {
-  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+test("returning to a platform workspace rechecks access and hides revoked setup data", { timeout: 15000 }, async t => {
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+  });
   t.after(() => server.close());
   const fixturePath = "/tests/fixtures/platform-workspace-scope.html";
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
     let visibility = "visible";
     Object.defineProperty(document, "visibilityState", { get: () => visibility });
@@ -21,6 +26,8 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   });
   let allowed = true;
   let setupReads = 0;
+  let includeWorkspace = true;
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
   await page.route("**/api/platform-team/**", async route => {
     const request = route.request();
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
@@ -30,11 +37,11 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
     let response;
     if (path.endsWith("/me")) response = { json: { role: "support_staff" } };
     if (path.endsWith("/owner-transfers")) response = { json: { transfers: [] } };
-    if (path.endsWith("/workspaces")) response = { json: { workspaces: [{ brandId: "scope-qa", name: "Scope QA" }] } };
+    if (path.endsWith("/workspaces")) response = { json: { workspaces: includeWorkspace ? [{ brandId: "scope-qa", name: "Scope QA", expiresAt }] : [] } };
     if (path.endsWith("/scope-qa/setup")) {
       setupReads += 1;
       response = allowed
-        ? { json: { name: "Scope QA", scopeExpiresAt: new Date(Date.now() + 60000).toISOString(), websiteInstallationConfirmed: true } }
+        ? { json: { name: "Scope QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true } }
         : { status: 403, json: { error: "workspace_access_denied" } };
     }
     assert.ok(response, path);
@@ -49,7 +56,20 @@ test("returning to a platform workspace rechecks access and hides revoked setup 
   await status.waitFor({ state: "hidden" });
   assert.equal(setupReads, 1);
   await page.evaluate(() => window.setTestVisibility("visible"));
-  await page.getByRole("alert").getByText("Platform team access is unavailable for this session.").waitFor();
+  const openSetup = page.getByRole("button", { name: "View setup status" });
+  await openSetup.waitFor();
+  assert.equal(await status.count(), 0);
+  assert.equal(setupReads, 1);
+  await openSetup.click();
+  await page.getByRole("alert").filter({ hasText: "Platform team access is unavailable for this session." }).waitFor();
   assert.equal(setupReads, 2);
   assert.equal(await status.count(), 0);
+
+  includeWorkspace = false;
+  await page.evaluate(() => window.setTestVisibility("hidden"));
+  await openSetup.waitFor({ state: "hidden" });
+  await page.evaluate(() => window.setTestVisibility("visible"));
+  await page.getByText("No workspace grants are active.", { exact: true }).waitFor();
+  assert.equal(await openSetup.count(), 0);
+  assert.equal(setupReads, 2);
 });

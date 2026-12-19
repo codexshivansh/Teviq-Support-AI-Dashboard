@@ -4,12 +4,17 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 test("Knowledge readers can view documents, policies and FAQs without write controls", { timeout: 15000 }, async t => {
-  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  const server = await createServer({
+    server: { host: "127.0.0.1", port: 0 },
+    logLevel: "error",
+    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+  });
   t.after(() => server.close());
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
   let writes = 0;
   let denied = false;
   const releaseDenied = Promise.withResolvers();
