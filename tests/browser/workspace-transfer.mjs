@@ -39,7 +39,7 @@ async function openTransfer(t, respond, { owner = false } = {}) {
     const call = { path: new URL(request.url()).pathname, method: request.method(), body: request.postDataJSON() };
     assert.equal(request.headers().authorization, "Bearer qa-browser-token");
     calls.push(call);
-    const response = respond(call);
+    const response = await respond(call);
     await route.fulfill({ ...response, headers: { "access-control-allow-origin": "*" } });
   });
   await page.goto(owner ? `${url.href}?view=owner` : url.href);
@@ -109,4 +109,49 @@ test("workspace scope keeps nomination hidden for other owners", async t => {
   }), { owner: true });
   await page.waitForLoadState("networkidle");
   assert.equal(await page.getByRole("region", { name: "Workspace ownership transfer" }).count(), 0);
+});
+
+test("returning to a tab clears stale nominee actions and ignores a timed-out response", async t => {
+  const incoming = [{ ...transfer, direction: "incoming" }];
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const late = Promise.withResolvers();
+  t.after(() => release.resolve());
+  let reads = 0;
+  const { page, calls } = await openTransfer(t, async ({ path, method }) => {
+    assert.equal(path, list);
+    assert.equal(method, "GET");
+    reads += 1;
+    if (reads === 1) return { json: { transfers: incoming } };
+    if (reads === 2) {
+      started.resolve();
+      await release.promise;
+      late.resolve();
+      return { json: { transfers: incoming } };
+    }
+    return { json: { transfers: [] } };
+  });
+  const accept = page.getByRole("button", { name: "Accept ownership" });
+  await accept.waitFor();
+  await page.clock.install();
+  await page.evaluate(() => {
+    let visibility = "hidden";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await started.promise;
+  assert.equal(await accept.count(), 0);
+  await page.clock.fastForward(10001);
+  const alert = page.getByRole("alert").filter({ hasText: "Ownership requests could not be verified." });
+  await alert.waitFor();
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === list);
+  await page.getByRole("button", { name: "Refresh requests" }).click();
+  await refreshed;
+  await alert.waitFor({ state: "detached" });
+  release.resolve();
+  await late.promise;
+  assert.equal(await accept.count(), 0);
+  assert.equal(calls.every(call => call.method === "GET"), true);
 });
