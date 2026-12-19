@@ -208,6 +208,9 @@ export const api = {
     const query = after ? `?after=${encodeURIComponent(after)}` : "";
     return workspaceTeamRequest(brandId, `activity-analytics${query}`, { signal });
   },
+  checkWorkspaceTeamAnalyticsAccess(brandId, signal) {
+    return workspaceTeamRequest(brandId, "activity-analytics?view=access", { signal });
+  },
   workspaceTeamActivity(signal, after) {
     const query = after ? `?after=${encodeURIComponent(after)}` : "";
     return request(`/api/workspace-team/activity${query}`, { requiresAuth: true, signal });
@@ -383,8 +386,8 @@ export const api = {
   getBillingPlans() { return request('/api/billing/plans', { requiresAuth: true }); },
   createBillingOrder(brandId, planId) { return request(`/api/billing/${encodeURIComponent(brandId)}/orders`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId }) }); },
   reconcileBillingOrder(brandId, orderId) { return request(`/api/billing/${encodeURIComponent(brandId)}/orders/${encodeURIComponent(orderId)}/reconcile`, { requiresAuth: true, method: 'POST' }); },
-  getAiTrialUsage(brandId) {
-    return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, { requiresAuth: true });
+  getAiTrialUsage(brandId, signal) {
+    return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal });
   },
   saveAiTrialLimit(brandId, payload) {
     return request(`/api/ai-trial/${encodeURIComponent(brandId)}`, {

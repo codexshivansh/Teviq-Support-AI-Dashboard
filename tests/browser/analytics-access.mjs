@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-test("Analytics and Overview hide metrics on access denial or timeout and recover on a fresh read", { timeout: 15000 }, async t => {
+async function openAnalyticsFixture(t) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -24,6 +24,15 @@ test("Analytics and Overview hide metrics on access denial or timeout and recove
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  return {
+    page,
+    fixtureUrl: new URL("/tests/fixtures/analytics-access.html", server.resolvedUrls.local[0]).href
+  };
+}
+
+test("Analytics and Overview hide metrics on access denial or timeout and recover on a fresh read", { timeout: 15000 }, async t => {
+  const { page, fixtureUrl } = await openAnalyticsFixture(t);
   await page.addInitScript(() => {
     let visibility = "visible";
     Object.defineProperty(document, "visibilityState", { get: () => visibility });
@@ -63,7 +72,7 @@ test("Analytics and Overview hide metrics on access denial or timeout and recove
   for (const screen of ["", "?overview"]) {
     denial = null;
     total = 73;
-    await page.goto(new URL("/tests/fixtures/analytics-access.html" + screen, server.resolvedUrls.local[0]).href);
+    await page.goto(fixtureUrl + screen);
     const metric = page.getByText("73", { exact: true });
     await metric.waitFor();
     if (screen) await page.getByText("11", { exact: true }).waitFor();
@@ -104,4 +113,100 @@ test("Analytics and Overview hide metrics on access denial or timeout and recove
     await page.getByText("91", { exact: true }).waitFor();
     assert.equal(await metric.count(), 0);
   }
+});
+
+test("Growth report revocation clears contributor pages while ordinary Analytics and live usage continue", { timeout: 20000 }, async t => {
+  const { page, fixtureUrl } = await openAnalyticsFixture(t);
+  await page.clock.install();
+  const metrics = {
+    totalConversations: 73, deflectionRate: { rate: 0.2 },
+    escalationRate: { rate: 0, escalatedCount: 0, totalConversations: 73 },
+    responseTimeStats: { medianMs: 24, sampleCount: 0, trend: [] }, failedAnswersCount: 0,
+    escalationTrend: [], topQuestions: [], topIntents: [], topUnresolvedQuestions: []
+  };
+  let allowed = true;
+  let paginationAllowed = true;
+  let accessReads = 0;
+  let reportReads = 0;
+  let tokens = 4132;
+  let stall;
+  await page.route("**/api/**", async route => {
+    const url = new URL(route.request().url());
+    assert.equal(route.request().headers().authorization, "Bearer fixture-session");
+    if (url.pathname === "/api/analytics/fixture") return route.fulfill({ json: metrics });
+    if (url.pathname === "/api/ai-trial/fixture") {
+      return route.fulfill({ json: { meteringEnabled: true, calls: 7, tokens, trial: null } });
+    }
+    assert.equal(url.pathname, "/api/workspace-team/fixture/activity-analytics");
+    if (url.searchParams.get("view") === "access") {
+      accessReads++;
+      if (stall) {
+        const request = stall;
+        request.started.resolve();
+        await request.release.promise;
+      }
+      return allowed ? route.fulfill({ status: 204 }) : route.fulfill({ status: 403, json: {} });
+    }
+    reportReads++;
+    if (!allowed) return route.fulfill({ status: 403, json: {} });
+    const cursor = url.searchParams.get("after");
+    if (cursor && !paginationAllowed) return route.fulfill({ status: 503, json: {} });
+    const actorId = cursor ? "qa-second-contributor" : "qa-first-contributor";
+    return route.fulfill({ json: {
+      contributors: [{ actorId, replies: 1, assignments: 2, handoffs: 3 }],
+      next: cursor ? null : actorId
+    } });
+  });
+
+  await page.goto(fixtureUrl);
+  const metric = page.getByText("73", { exact: true });
+  const first = page.getByText("qa-first-contributor", { exact: true });
+  const second = page.getByText("qa-second-contributor", { exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh team activity", exact: true });
+  const loadMore = page.getByRole("button", { name: "Load more contributors", exact: true });
+  await page.getByText("4,132", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "View team activity", exact: true }).click();
+  await first.waitFor();
+  await loadMore.click();
+  await second.waitFor();
+  await page.clock.fastForward(30001);
+  await page.waitForFunction(() => document.body.innerText.includes("qa-second-contributor"));
+  assert.equal(await first.count(), 1);
+  assert.equal(reportReads, 2);
+
+  allowed = false;
+  tokens = 5418;
+  await page.clock.fastForward(30001);
+  await page.getByRole("alert").getByText(/authorized Growth teams/).waitFor();
+  await page.getByText("5,418", { exact: true }).waitFor();
+  assert.equal(await first.count(), 0);
+  assert.equal(await second.count(), 0);
+  assert.equal(await metric.count(), 1);
+  assert.equal(accessReads, 2);
+  assert.equal(reportReads, 2);
+
+  allowed = true;
+  await refresh.click();
+  await first.waitFor();
+  stall = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+  try {
+    await page.clock.fastForward(30001);
+    await stall.started.promise;
+    await page.clock.fastForward(10001);
+    await page.getByRole("alert").getByText("Team activity access could not be checked. Try again.").waitFor();
+    assert.equal(await first.count(), 0);
+    assert.equal(await metric.count(), 1);
+  } finally {
+    stall.release.resolve();
+    stall = null;
+  }
+  await page.clock.runFor(50);
+  assert.equal(await first.count(), 0);
+
+  await refresh.click();
+  await first.waitFor();
+  paginationAllowed = false;
+  await loadMore.click();
+  await page.getByRole("alert").getByText("Team activity access could not be checked. Try again.").waitFor();
+  assert.equal(await first.count(), 0);
 });

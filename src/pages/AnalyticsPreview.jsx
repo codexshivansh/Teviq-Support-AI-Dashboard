@@ -115,18 +115,42 @@ function AiTrialPanel({ brandId, isTeviqAdmin, teamMode }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    let active = true;
+    let request;
     setUsage(null);
     setDraft(null);
     setEditing(false);
     setError("");
-    api.getAiTrialUsage(brandId).then((result) => {
-      if (!active) return;
-      setUsage(result);
-      setDraft(trialDraft(result.trial));
-    }).catch((err) => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, [brandId]);
+
+    function refresh() {
+      if (request || (teamMode && document.visibilityState !== "visible")) return;
+      const controller = teamMode ? startWorkspaceAccessCheck(() => {
+        request = null;
+        setUsage(null);
+        setError("Shared AI usage could not be checked.");
+      }) : new AbortController();
+      request = controller;
+      api.getAiTrialUsage(brandId, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setUsage(result);
+        setError("");
+        if (!teamMode) setDraft(trialDraft(result.trial));
+      }).catch(failure => {
+        if (controller.signal.aborted) return;
+        setUsage(null);
+        setError(failure.message);
+      }).finally(() => {
+        controller.finish?.();
+        if (!controller.signal.aborted) request = null;
+      });
+    }
+
+    refresh();
+    const timer = teamMode ? window.setInterval(refresh, 30000) : null;
+    return () => {
+      request?.abort();
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [brandId, teamMode]);
 
   async function save(event) {
     event.preventDefault();

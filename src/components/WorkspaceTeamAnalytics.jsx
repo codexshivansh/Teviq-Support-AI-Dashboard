@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
+import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { Button } from "./Button";
 import { Card } from "./Card";
+
+const accessUnavailable = "Team activity is available to authorized Growth teams with a current paid cycle.";
+const accessUnverified = "Team activity access could not be checked. Try again.";
+
+function reportError(failure) {
+  return [401, 403, 404].includes(failure.status) ? accessUnavailable : accessUnverified;
+}
 
 export function WorkspaceTeamAnalytics({ brandId }) {
   const [request, setRequest] = useState(null);
@@ -9,27 +17,53 @@ export function WorkspaceTeamAnalytics({ brandId }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const reportRequest = useRef(null);
+  const closeReport = useCallback(message => {
+    reportRequest.current?.abort();
+    setReport(null);
+    setLoading(false);
+    setError(message);
+  }, []);
+
   useEffect(() => {
     if (!request) return;
-    const controller = new AbortController();
+    const controller = startWorkspaceAccessCheck(() => closeReport(accessUnverified));
+    reportRequest.current = controller;
     api.workspaceTeamAnalytics(brandId, request.after, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setReport(current => request.after && current ? {
         ...result, contributors: [...current.contributors, ...result.contributors]
       } : result);
     }).catch(failure => {
-      if (controller.signal.aborted) return;
-      if ([401, 403, 404].includes(failure.status)) {
-        setReport(null);
-        setError("Team activity is available to authorized Growth teams with a current paid cycle.");
-      } else {
-        setError("Team activity could not be loaded. Try again.");
-      }
+      if (!controller.signal.aborted) closeReport(reportError(failure));
     }).finally(() => {
+      controller.finish();
+      if (reportRequest.current === controller) reportRequest.current = null;
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [brandId, request]);
+  }, [brandId, request, closeReport]);
+
+  const hasReport = report !== null;
+  useEffect(() => {
+    if (!hasReport) return;
+    let pending;
+    const timer = window.setInterval(() => {
+      if (pending || document.visibilityState !== "visible") return;
+      const controller = startWorkspaceAccessCheck(() => closeReport(accessUnverified));
+      pending = controller;
+      api.checkWorkspaceTeamAnalyticsAccess(brandId, controller.signal).catch(failure => {
+        if (!controller.signal.aborted) closeReport(reportError(failure));
+      }).finally(() => {
+        controller.finish();
+        pending = null;
+      });
+    }, 30000);
+    return () => {
+      window.clearInterval(timer);
+      pending?.abort();
+    };
+  }, [brandId, hasReport, closeReport]);
 
   function load(after = null) {
     if (!after) setReport(null);
