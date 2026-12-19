@@ -22,6 +22,7 @@ function summary(event) {
     case "role_changed": return `Your role changed to ${roleLabel[event.role] || "a team member"}.`;
     case "seat_downgrade_scheduled": return "A downgrade with fewer team seats was scheduled. Review pending retention choices in Settings.";
     case "seat_limit_changed": return "Your membership was suspended after the workspace plan changed.";
+    case "seat_capacity_reached": return "Your workspace reached its team seat limit. Review members and pending invitations in Settings.";
     case "permission_changed": {
       const setting = event.allowed === true ? "allowed" : event.allowed === false ? "denied" : "reset to the role default";
       return `${permissionLabel[event.permission] || "Workspace"} read access was ${setting}.`;
