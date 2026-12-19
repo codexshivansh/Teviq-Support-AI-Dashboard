@@ -134,7 +134,78 @@ test("restricted or revoked Platform access clears the subscription ledger", { t
   })
 );
 
-test("keyboard users can select and revoke a workspace grant at mobile width", { timeout: 15000 }, async t => {
+test("assistant settings preserve concurrent edits and clear after permission denial", { timeout: 15000 }, async t => {
+  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const brandId = "assistant-qa";
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
+  let settings = { brandId, replyTone: "default", salesLanguage: "English", version: 0 };
+  let allowed = true;
+  let reads = 0;
+  const changes = [];
+  await page.route("**/api/platform-team/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/api/platform-team")[1];
+    if (path.endsWith("/assistant-settings")) {
+      if (request.method() === "PATCH") changes.push(request.postDataJSON());
+      if (!allowed) return route.fulfill({ status: 403, json: { error: "platform_access_denied" } });
+      if (request.method() === "GET") {
+        reads += 1;
+        return route.fulfill({ json: settings });
+      }
+      const patch = changes.at(-1);
+      if (patch.version !== settings.version) {
+        return route.fulfill({ status: 409, json: { error: "assistant_settings_conflict" } });
+      }
+      settings = { ...settings, ...patch, version: settings.version + 1 };
+      return route.fulfill({ json: settings });
+    }
+    const data = {
+      "/me": { role: "technical_admin" },
+      "/owner-transfers": { transfers: [] },
+      "/workspaces": { workspaces: [{ brandId, name: "Assistant QA", expiresAt }] },
+      [`/workspaces/${brandId}/setup`]: {
+        brandId, name: "Assistant QA", scopeExpiresAt: expiresAt, websiteInstallationConfirmed: true
+      }
+    }[path];
+    assert.ok(data, path);
+    return route.fulfill({ json: data });
+  });
+  await page.goto(new URL("/tests/fixtures/platform-workspace-scope.html", server.resolvedUrls.local[0]).href);
+  await page.getByRole("button", { name: "View setup status", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Assistant settings", exact: true });
+  assert.equal(reads, 0);
+  await panel.getByRole("button", { name: "Edit assistant settings", exact: true }).click();
+  const tone = panel.getByLabel("AI support reply tone", { exact: true });
+  const language = panel.getByLabel("Sales reply language", { exact: true });
+  const save = panel.getByRole("button", { name: "Save assistant settings" });
+  await tone.selectOption("formal");
+  settings = { ...settings, version: 1, salesLanguage: "Hinglish" };
+  await save.click();
+  await panel.getByRole("alert").getByText("Someone changed these settings. Reload the latest values before saving.").waitFor();
+  assert.deepEqual(changes, [{ version: 0, replyTone: "formal" }]);
+  assert.equal(await tone.count(), 0);
+  await panel.getByRole("button", { name: "Reload assistant settings" }).click();
+  await language.waitFor();
+  assert.equal(await language.inputValue(), "Hinglish");
+  await tone.selectOption("friendly");
+  await save.click();
+  await panel.getByRole("status").getByText("Assistant settings saved.").waitFor();
+  assert.deepEqual(changes.at(-1), { version: 1, replyTone: "friendly" });
+  allowed = false;
+  await language.selectOption("Hindi");
+  await save.click();
+  await panel.getByRole("alert").getByText("Platform team access is unavailable for this session.").waitFor();
+  assert.equal(await language.count(), 0);
+  assert.equal(settings.salesLanguage, "Hinglish");
+});
+
+test("keyboard users can revoke access and grant access to another Platform Owner at mobile width", { timeout: 15000 }, async t => {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -150,8 +221,11 @@ test("keyboard users can select and revoke a workspace grant at mobile width", {
   const brandId = "workspace-" + "x".repeat(48);
   const memberId = "user_fixture_012345678901234567890";
   const expiresAt = new Date(Date.now() + 60000).toISOString();
+  const peerOwner = "user_fixturePeerOwner";
   let revoked = false;
   let revocations = 0;
+  let granted;
+  let requestedGrant;
   await page.route("**/api/platform-team/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.split("/api/platform-team")[1];
@@ -161,12 +235,21 @@ test("keyboard users can select and revoke a workspace grant at mobile width", {
       revoked = true;
       return route.fulfill({ status: 204 });
     }
+    if (path === "/workspace-scopes" && request.method() === "POST") {
+      requestedGrant = request.postDataJSON();
+      granted = { scopeId, brandId, memberId: requestedGrant.memberId, expiresAt: requestedGrant.expiresAt };
+      return route.fulfill({ status: 201, json: { scopeId } });
+    }
     const data = {
       "/me": { role: "platform_owner" },
       "/owner-transfers": { transfers: [] },
       "/workspaces": { workspaces: [] },
-      "/members": { members: [{ userId: memberId, role: "technical_admin", status: "active" }] },
-      "/workspace-scopes": { grants: revoked ? [] : [{ scopeId, brandId, memberId, expiresAt }] }
+      "/members": { members: [
+        { userId: "user_fixtureCurrentOwner", role: "platform_owner", status: "active" },
+        { userId: peerOwner, role: "platform_owner", status: "active" },
+        { userId: memberId, role: "technical_admin", status: "active" }
+      ] },
+      "/workspace-scopes": { grants: granted ? [granted] : revoked ? [] : [{ scopeId, brandId, memberId, expiresAt }] }
     }[path] ?? { events: [], invitations: [], counts: {} };
     return route.fulfill({ json: data });
   });
@@ -187,5 +270,23 @@ test("keyboard users can select and revoke a workspace grant at mobile width", {
   await page.getByText("No current workspace grants.", { exact: true }).waitFor();
   assert.equal(revocations, 1);
   assert.ok(await focused(heading), "The grants heading should retain focus after the selected row disappears");
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  const recipient = page.getByLabel("Team member", { exact: true });
+  assert.equal(await recipient.locator('option[value="user_fixtureCurrentOwner"]').count(), 0);
+  await recipient.selectOption(peerOwner);
+  await page.getByLabel("Workspace ID", { exact: true }).fill(brandId);
+  await page.getByLabel("Authorization reference", { exact: true }).fill("QA-approved peer scope");
+  await page.getByRole("button", { name: "Grant workspace access", exact: true }).click();
+  await page.getByText("Workspace access granted.", { exact: true }).waitFor();
+  assert.equal(requestedGrant.memberId, peerOwner);
+  assert.equal(requestedGrant.brandId, brandId);
+
+  const layout = await page.evaluate(() => ({
+    width: window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    overflowing: [...document.querySelectorAll("main *, #root *")]
+      .filter(node => node.getBoundingClientRect().right > window.innerWidth + 1)
+      .slice(0, 12)
+      .map(node => [node.tagName, node.getBoundingClientRect().right, node.className])
+  }));
+  assert.ok(layout.scrollWidth <= layout.width, JSON.stringify(layout));
 });

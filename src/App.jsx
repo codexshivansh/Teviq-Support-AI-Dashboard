@@ -254,6 +254,7 @@ export default function App() {
     return <Suspense fallback={<WorkspaceLoading fullScreen />}>
       <PlatformTeam
         key={user?.id}
+        currentUserId={user?.id}
         customerWorkspaceAvailable={teamMode && !brandsLoading && brands.length > 0}
         onSignOut={() => auth.signOut({ redirectUrl: platformTeamPath })}
         billingReview={platformBillingPage ? <AdminBillingReview isTeviqAdmin /> : null}

@@ -92,6 +92,16 @@ export const api = {
   platformWorkspaceSetup(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
   },
+  platformAssistantSettings(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/assistant-settings`, {
+      requiresAuth: true, signal
+    });
+  },
+  updatePlatformAssistantSettings(brandId, values, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/assistant-settings`, {
+      method: "PATCH", requiresAuth: true, signal, body: JSON.stringify(values)
+    });
+  },
   platformSubscriptionFinance(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/subscription-finance`, {
       requiresAuth: true, signal

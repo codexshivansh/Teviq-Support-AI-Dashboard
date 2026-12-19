@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
+import { PlatformAssistantSettings, assistantToneLabels } from "../components/PlatformAssistantSettings";
 import { api } from "../services/api";
 
 const shopifyStatusLabels = {
@@ -71,7 +72,8 @@ const workspacePermissionLabels = {
   onboarding: "Onboarding confirmations",
   subscription_support: "Subscription support",
   support_activity: "Support activity",
-  subscription_finance: "Subscription ledger"
+  subscription_finance: "Subscription ledger",
+  assistant_settings: "Assistant settings"
 };
 
 const auditActions = {
@@ -83,6 +85,8 @@ const auditActions = {
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.financial_summary.read": "Workspace subscription ledger viewed",
+  "workspace.assistant_settings.read": "Workspace assistant settings viewed",
+  "workspace.assistant_settings.updated": "Workspace assistant settings updated",
   "workspace.scope.granted": "Workspace access granted",
   "workspace.scope.revoked": "Workspace access revoked",
   "workspace.permission.restricted": "Workspace read access restricted",
@@ -155,6 +159,14 @@ function PlatformAudit() {
           {event.permission && <p className="text-sm text-muted">{workspacePermissionLabels[event.permission] || "Workspace permission"}</p>}
           {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
           {event.memberId && <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>}
+          {event.changes?.before && event.changes?.after && <div className="text-sm text-muted">
+            {event.changes.before.replyTone !== event.changes.after.replyTone && <p>
+              Reply tone changed from {assistantToneLabels[event.changes.before.replyTone]} to {assistantToneLabels[event.changes.after.replyTone]}.
+            </p>}
+            {event.changes.before.salesLanguage !== event.changes.after.salesLanguage && <p>
+              Sales reply language changed from {event.changes.before.salesLanguage ?? "existing preference"} to {event.changes.after.salesLanguage}.
+            </p>}
+          </div>}
           {event.action === "platform.member.updated" && <p className="text-sm text-muted">
             {roleNames[event.previousRole]} ({event.previousStatus}) → {roleNames[event.newRole]} ({event.newStatus})
           </p>}
@@ -257,9 +269,9 @@ function WorkspaceScopePermissions({ grant, onClose }) {
   }
 
   const options = data ? [...new Set([...data.eligible, ...data.restricted])] : [];
-  return <section id={`workspace-permissions-${grant.scopeId}`} aria-label="Workspace read permissions" className="mt-3 space-y-2 rounded-xl border border-line p-3">
+  return <section id={`workspace-permissions-${grant.scopeId}`} aria-label="Workspace permissions" className="mt-3 space-y-2 rounded-xl border border-line p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 ref={heading} tabIndex={-1} className="font-semibold text-ink">Workspace read permissions</h3>
+      <h3 ref={heading} tabIndex={-1} className="font-semibold text-ink">Workspace permissions</h3>
       <Button disabled={busy} variant="secondary" onClick={onClose}>Close permissions</Button>
     </div>
     {!data && !error && <p role="status" className="text-sm text-muted">Checking permissions…</p>}
@@ -268,7 +280,7 @@ function WorkspaceScopePermissions({ grant, onClose }) {
       <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Refresh permissions</Button>
     </div>}
     {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
-    {data && !options.length && <p className="text-sm text-muted">This role has no workspace read permissions to restrict.</p>}
+    {data && !options.length && <p className="text-sm text-muted">This role has no workspace permissions to restrict.</p>}
     {options.length > 0 && <ul className="divide-y divide-line">
       {options.map(permission => {
         const restricted = data.restricted.includes(permission);
@@ -283,7 +295,7 @@ function WorkspaceScopePermissions({ grant, onClose }) {
   </section>;
 }
 
-function WorkspaceScopeControls({ members, busy, onAction }) {
+function WorkspaceScopeControls({ members, currentUserId, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
   const [permissionScope, setPermissionScope] = useState(null);
   const permissionsOpener = useRef(null);
@@ -349,13 +361,14 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
       <h2 ref={grantsHeading} tabIndex={-1} className="font-semibold text-ink">Workspace access grants</h2>
       <form onSubmit={grant}>
         <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1">Staff member
-            <select required name="memberId" defaultValue="" className="min-w-0 rounded-lg border border-line bg-transparent p-2">
-              <option value="">Select a staff member</option>
-              {members.filter(member => member.role !== "platform_owner" && member.status === "active")
-                .map(member => <option key={member.userId} value={member.userId}>{member.userId}</option>)}
+          <div className="grid min-w-0 gap-1">
+            <label htmlFor="platform-scope-member">Team member</label>
+            <select id="platform-scope-member" required name="memberId" defaultValue="" className="w-full min-w-0 rounded-lg border border-line bg-transparent p-2">
+              <option value="">Select a team member</option>
+              {members.filter(member => currentUserId && member.userId !== currentUserId && member.status === "active")
+                .map(member => <option key={member.userId} value={member.userId}>{member.userId} · {roleNames[member.role]}</option>)}
             </select>
-          </label>
+          </div>
           <label className="grid gap-1">Workspace ID
             <input required name="brandId" maxLength={200} className="rounded-lg border border-line bg-transparent p-2" />
           </label>
@@ -668,6 +681,8 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
         <div><dt>WhatsApp inbox</dt><dd className="text-muted">{setup.inboxReview.whatsapp ? "Review required" : "No items flagged for review"}</dd></div>
         <div><dt>Instagram inbox</dt><dd className="text-muted">{setup.inboxReview.instagram ? "Review required" : "No items flagged for review"}</dd></div>
       </dl>}
+      {["platform_owner", "cofounder_admin", "technical_admin"].includes(role) &&
+        <PlatformAssistantSettings brandId={brandId} errorText={errorText} />}
       {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceSubscriptionLedger brandId={brandId} />}
       {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
@@ -680,7 +695,7 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
   </Card>;
 }
 
-export function PlatformTeam({ onSignOut, billingReview, customerWorkspaceAvailable = false }) {
+export function PlatformTeam({ onSignOut, billingReview, currentUserId, customerWorkspaceAvailable = false }) {
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
     const checkVisibility = () => setVisible(document.visibilityState === "visible");
@@ -690,11 +705,11 @@ export function PlatformTeam({ onSignOut, billingReview, customerWorkspaceAvaila
   }, []);
 
   if (!visible && !billingReview) return null;
-  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview}
+  return <PlatformTeamContent onSignOut={onSignOut} billingReview={billingReview} currentUserId={currentUserId}
     customerWorkspaceAvailable={customerWorkspaceAvailable} />;
 }
 
-function PlatformTeamContent({ onSignOut, billingReview, customerWorkspaceAvailable }) {
+function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customerWorkspaceAvailable }) {
   const billingPage = Boolean(billingReview);
   const [profile, setProfile] = useState(null);
   const [directory, setDirectory] = useState(emptyPage);
@@ -972,7 +987,7 @@ function PlatformTeamContent({ onSignOut, billingReview, customerWorkspaceAvaila
         </Card>}
 
       {profile?.role === "platform_owner" &&
-        <WorkspaceScopeControls members={members.items} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
+        <WorkspaceScopeControls members={members.items} currentUserId={currentUserId} busy={busy} onAction={(action, message) => transfer(action, message, false)} />}
       {profile?.role === "platform_owner" && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Staff access</h2>
         <PlatformMemberCounts revision={countsRevision} />
