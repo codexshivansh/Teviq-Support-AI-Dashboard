@@ -82,6 +82,9 @@ const auditActions = {
   "platform.invitation.replaced": "Staff invitation replaced",
   "platform.invitation.accepted": "Staff invitation accepted",
   "platform.invitation.revoked": "Staff invitation revoked",
+  "platform.ownership_transfer.requested": "Platform ownership transfer requested",
+  "platform.ownership_transfer.accepted": "Platform ownership transfer accepted",
+  "platform.ownership_transfer.cancelled": "Platform ownership transfer cancelled",
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.financial_summary.read": "Workspace subscription ledger viewed",
@@ -158,6 +161,11 @@ function PlatformAudit() {
           {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
           {event.permission && <p className="text-sm text-muted">{workspacePermissionLabels[event.permission] || "Workspace permission"}</p>}
           {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
+          {event.transferId && <dl className="space-y-1 break-all text-sm text-muted">
+            <div><dt className="inline font-medium">Outgoing owner</dt> <dd className="inline">{event.fromUserId}</dd></div>
+            <div><dt className="inline font-medium">Nominee</dt> <dd className="inline">{event.toUserId}</dd></div>
+            <div><dt className="inline font-medium">Transfer ID</dt> <dd className="inline">{event.transferId}</dd></div>
+          </dl>}
           {event.memberId && <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>}
           {event.changes?.before && event.changes?.after && <div className="text-sm text-muted">
             {event.changes.before.replyTone !== event.changes.after.replyTone && <p>
