@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { WalletAutoTopupRefundReview } from '../components/WalletAutoTopupRefundReview';
 import { billingTestAvailable } from '../lib/billingTest';
@@ -303,13 +303,17 @@ export function AdminBillingReview({ isTeviqAdmin }) {
   const [upgradeState, setUpgradeState] = useState({ loading: true, issues: [], truncated: false, error: false });
   const [reference, setReference] = useState('');
   const [lookup, setLookup] = useState({ loading: false, recharge: null, error: '' });
+  const readGeneration = useRef(0);
   const load = useCallback(async () => {
-    setState(current => ({ ...current, loading: true, error: '' }));
-    setWalletState(current => ({ ...current, loading: true, error: '' }));
-    setUpgradeState(current => ({ ...current, loading: true, error: false }));
+    const generation = ++readGeneration.current;
+    setState({ loading: true, issues: [], walletMandateClosures: null, scanned: 0, truncated: false, error: '' });
+    setWalletState({ loading: true, issues: [], truncated: false, error: '' });
+    setUpgradeState({ loading: true, issues: [], truncated: false, error: false });
+    setLookup({ loading: false, recharge: null, error: '' });
     const [billing, wallet, upgrades] = await Promise.allSettled([
       api.adminBillingIssues(), api.adminWalletRechargeIssues(), api.adminUpgradeReviews()
     ]);
+    if (generation !== readGeneration.current) return;
     if (billing.status === 'fulfilled') {
       setState({ loading: false, issues: billing.value.issues || [], walletMandateClosures: billing.value.walletMandateClosures || null,
         scanned: billing.value.scanned || 0, truncated: Boolean(billing.value.truncated), error: '' });
@@ -328,11 +332,13 @@ export function AdminBillingReview({ isTeviqAdmin }) {
     event.preventDefault();
     const value = reference.trim();
     if (!value || lookup.loading) return;
+    const generation = readGeneration.current;
     setLookup({ loading: true, recharge: null, error: '' });
     try {
       const { recharge } = await api.adminFindWalletRecharge(value);
-      setLookup({ loading: false, recharge, error: '' });
+      if (generation === readGeneration.current) setLookup({ loading: false, recharge, error: '' });
     } catch (error) {
+      if (generation !== readGeneration.current) return;
       const message = error.status === 404 ? 'No matching recharge is available in the test workspace.'
         : error.status === 400 ? 'Enter the full recharge ID or Razorpay payment ID.'
           : 'Could not look up the recharge. Try again.';
@@ -340,7 +346,18 @@ export function AdminBillingReview({ isTeviqAdmin }) {
     }
   }
 
-  useEffect(() => { if (isTeviqAdmin && testBillingEnabled) void load(); }, [isTeviqAdmin, testBillingEnabled, load]);
+  useEffect(() => {
+    if (!isTeviqAdmin || !testBillingEnabled) return;
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    refreshVisible();
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      readGeneration.current += 1;
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
+  }, [isTeviqAdmin, testBillingEnabled, load]);
 
   if (!isTeviqAdmin) return <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-rose-800">Admin access required.</p>;
   if (!testBillingEnabled) return <p role="status" className="rounded-2xl border border-line bg-white p-5 text-ink">The billing review queue is available only in the isolated test billing environment.</p>;
