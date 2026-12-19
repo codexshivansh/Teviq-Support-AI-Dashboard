@@ -32,6 +32,10 @@ export function WorkspaceInvitation({ onSignOut, platform = false }) {
         setError("Sign in again with multi-factor verification, then enter your invitation code.");
         return;
       }
+      if (!platform && failure.status === 409 && failure.data?.error === "team_invitation_permissions_unavailable") {
+        setError("The workspace plan changed and this invitation includes custom permissions. Ask the owner for a new invitation.");
+        return;
+      }
       setError(failure.status === 403
         ? "This invitation is unavailable. Check that you signed in with the invited email, or ask the owner for a new code."
         : "The invitation could not be checked. Please try again.");
