@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
@@ -165,6 +165,11 @@ function TrialBilling({ brandId }) {
   const trialCheckout = useRef(null);
   const mounted = useRef(false);
 
+  const handlePaymentHistoryError = useCallback(error => {
+    if ([401, 403, 409].includes(error.status)) setPayments([]);
+    setPaymentHistoryError(true);
+  }, []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -190,7 +195,7 @@ function TrialBilling({ brandId }) {
     }).catch(() => { if (active) setCatalogError(true); });
     api.subscriptionPayments(brandId).then(history => {
       if (active) setPayments(history.payments || []);
-    }).catch(() => { if (active) setPaymentHistoryError(true); });
+    }).catch(error => { if (active) handlePaymentHistoryError(error); });
     api.subscriptionRenewalStatus(brandId).then(status => {
       if (!active) return;
       setRenewal(status.renewal);
@@ -200,7 +205,7 @@ function TrialBilling({ brandId }) {
       setActiveDowngradeConsentVersion(status.activeDowngradeConsentVersion || '');
     }).catch(() => {});
     return () => { active = false; };
-  }, [brandId]);
+  }, [brandId, handlePaymentHistoryError]);
 
   async function openAuthorization(current, keyId) {
     setMessage('Opening Razorpay checkout…');
@@ -296,8 +301,8 @@ function TrialBilling({ brandId }) {
           const history = await api.subscriptionPayments(brandId);
           setPayments(history.payments || []);
           setPaymentHistoryError(false);
-        } catch {
-          setPaymentHistoryError(true);
+        } catch (error) {
+          handlePaymentHistoryError(error);
         }
       }
       if (['start', 'restart'].includes(action) && result.subscription?.providerSubscriptionId) {
@@ -353,8 +358,8 @@ function TrialBilling({ brandId }) {
           const history = await api.subscriptionPayments(brandId);
           setPayments(history.payments || []);
           setPaymentHistoryError(false);
-        } catch {
-          setPaymentHistoryError(true);
+        } catch (error) {
+          handlePaymentHistoryError(error);
         }
       }
       setMessage(result.renewal?.authorized

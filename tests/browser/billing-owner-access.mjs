@@ -53,11 +53,14 @@ test("owner billing keeps wallet and invoice details hidden until access is veri
   };
   let allowed = false;
   let pendingCheck;
+  let paymentStatus = 200;
   let detailReads = 0;
+  const subscription = { id: "fixture-subscription", planId: plan.id, amount: 99900,
+    status: "active", paidUntil: new Date(Date.now() + 86400000).toISOString() };
   await page.route("**/api/**", route => {
     const path = new URL(route.request().url()).pathname;
     assert.equal(route.request().headers().authorization, "Bearer fixture-billing-owner");
-    assert.equal(route.request().method(), "GET");
+    assert.equal(route.request().method(), path.endsWith("/refresh") ? "POST" : "GET");
     if (path === "/api/subscriptions/fixture/owner-access") {
       if (pendingCheck) {
         const check = pendingCheck;
@@ -67,15 +70,17 @@ test("owner billing keeps wallet and invoice details hidden until access is veri
       return route.fulfill({ status: allowed ? 204 : 403 });
     }
     detailReads++;
-    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: {
-      subscription: { id: "fixture-subscription", planId: plan.id, amount: 99900,
-        status: "active", paidUntil: new Date(Date.now() + 86400000).toISOString() }
-    } });
+    if (path === "/api/subscriptions/fixture" || path === "/api/subscriptions/fixture/refresh") {
+      return route.fulfill({ json: { subscription } });
+    }
     if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
-    if (path === "/api/subscriptions/fixture/payments") return route.fulfill({ json: {
-      payments: [{ invoiceId: "private-fixture-invoice", amount: 99900,
-        periodStart: new Date(Date.now() - 86400000).toISOString(), periodEnd: new Date(Date.now() + 86400000).toISOString() }]
-    } });
+    if (path === "/api/subscriptions/fixture/payments") {
+      if (paymentStatus !== 200) return route.fulfill({ status: paymentStatus, json: { error: "workspace_access_denied" } });
+      return route.fulfill({ json: {
+        payments: [{ invoiceId: "private-fixture-invoice", amount: 99900,
+          periodStart: new Date(Date.now() - 86400000).toISOString(), periodEnd: new Date(Date.now() + 86400000).toISOString() }]
+      } });
+    }
     if (path === "/api/wallet/fixture/summary") return route.fulfill({ json: { wallet } });
     if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
     return route.fulfill({ status: 404 });
@@ -93,6 +98,15 @@ test("owner billing keeps wallet and invoice details hidden until access is veri
   const balance = page.getByText("₹125.000000", { exact: true });
   await invoice.waitFor();
   await balance.waitFor();
+
+  const refresh = page.getByRole("button", { name: "Refresh status", exact: true });
+  paymentStatus = 403;
+  await refresh.click();
+  await invoice.waitFor({ state: "detached" });
+  assert.equal(await denied.count(), 0);
+  paymentStatus = 200;
+  await refresh.click();
+  await invoice.waitFor();
 
   pendingCheck = { started: Promise.withResolvers(), release: Promise.withResolvers(), status: 403 };
   try {
