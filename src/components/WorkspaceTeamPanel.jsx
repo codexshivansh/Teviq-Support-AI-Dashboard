@@ -243,7 +243,14 @@ function WorkspaceTeamDetails({ brandId }) {
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
 
       {roster && <>
-        <WorkspaceOwnershipTransfers brandId={brandId} members={roster.members.filter(member => member.userId !== roster.ownerUserId)} />
+        <WorkspaceOwnershipTransfers
+          brandId={brandId}
+          members={loading ? [] : roster.members.filter(member => member.userId !== roster.ownerUserId)}
+          onUpdated={() => {
+            setLoading(true);
+            setRevision(value => value + 1);
+          }}
+        />
         <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
           event.preventDefault();
           void mutate(async () => {
