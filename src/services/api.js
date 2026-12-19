@@ -120,6 +120,18 @@ export const api = {
   platformWorkspaceGrants(after, signal) {
     return platformTeamPage("workspace-scopes", after, signal);
   },
+  platformWorkspacePermissions(scopeId, signal) {
+    return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}/permissions`, {
+      requiresAuth: true, signal
+    });
+  },
+  setPlatformWorkspaceRestriction(scopeId, permission, restricted) {
+    const scope = encodeURIComponent(scopeId);
+    const key = encodeURIComponent(permission);
+    return request(`/api/platform-team/workspace-scopes/${scope}/permissions/${key}`, {
+      method: "PUT", requiresAuth: true, body: JSON.stringify({ restricted })
+    });
+  },
   grantPlatformWorkspaceScope(payload) {
     return request("/api/platform-team/workspace-scopes", {
       method: "POST", body: JSON.stringify(payload), requiresAuth: true

@@ -60,6 +60,12 @@ function PlatformMemberCounts({ revision }) {
   </section>;
 }
 
+const workspacePermissionLabels = {
+  inbox_review: "Inbox diagnostics",
+  onboarding: "Onboarding confirmations",
+  subscription_support: "Subscription support"
+};
+
 const auditActions = {
   "platform.member.updated": "Staff access updated",
   "platform.invitation.created": "Staff invitation created",
@@ -69,7 +75,9 @@ const auditActions = {
   "workspace.directory.read": "Workspace accessed in directory",
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.scope.granted": "Workspace access granted",
-  "workspace.scope.revoked": "Workspace access revoked"
+  "workspace.scope.revoked": "Workspace access revoked",
+  "workspace.permission.restricted": "Workspace read access restricted",
+  "workspace.permission.restored": "Workspace read access restored"
 };
 
 function PlatformAudit() {
@@ -121,6 +129,7 @@ function PlatformAudit() {
           </div>
           <p className="break-all text-sm text-muted">By {event.actorId}</p>
           {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
+          {event.permission && <p className="text-sm text-muted">{workspacePermissionLabels[event.permission] || "Workspace permission"}</p>}
           {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
           {event.memberId && <>
             <p className="break-all text-sm text-muted">Staff member {event.memberId}</p>
@@ -137,8 +146,90 @@ function PlatformAudit() {
   );
 }
 
+function WorkspaceScopePermissions({ grant, onClose }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let request;
+    let expiry;
+    function refresh() {
+      request?.abort();
+      clearTimeout(expiry);
+      setData(null);
+      setError("");
+      if (document.visibilityState !== "visible") return;
+
+      const remaining = Date.parse(grant.expiresAt) - Date.now();
+      if (!(remaining > 0)) {
+        setError("This workspace grant has expired.");
+        return;
+      }
+      expiry = window.setTimeout(refresh, Math.min(remaining, 86400000));
+      const controller = new AbortController();
+      request = controller;
+      api.platformWorkspacePermissions(grant.scopeId, controller.signal).then(
+        result => { if (!controller.signal.aborted) setData(result); },
+        failure => { if (!controller.signal.aborted) setError(errorText(failure)); }
+      );
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      request?.abort();
+      clearTimeout(expiry);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [grant.scopeId, grant.expiresAt, revision]);
+
+  async function change(permission, restricted) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await api.setPlatformWorkspaceRestriction(grant.scopeId, permission, restricted);
+      setNotice(restricted ? "Access restricted for this workspace." : "Role default restored for this workspace.");
+      setRevision(value => value + 1);
+    } catch (failure) {
+      setData(null);
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const options = data ? [...new Set([...data.eligible, ...data.restricted])] : [];
+  return <section aria-label="Workspace read permissions" className="mt-3 space-y-2 rounded-xl border border-line p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-semibold text-ink">Workspace read permissions</h3>
+      <Button disabled={busy} variant="secondary" onClick={onClose}>Close permissions</Button>
+    </div>
+    {!data && !error && <p role="status" className="text-sm text-muted">Checking permissions…</p>}
+    {error && <div className="flex flex-wrap gap-2">
+      <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
+      <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Refresh permissions</Button>
+    </div>}
+    {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
+    {data && !options.length && <p className="text-sm text-muted">This role has no workspace read permissions to restrict.</p>}
+    {options.length > 0 && <ul className="divide-y divide-line">
+      {options.map(permission => {
+        const restricted = data.restricted.includes(permission);
+        const label = workspacePermissionLabels[permission];
+        return <li key={permission} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="text-sm text-ink">{label} · {restricted ? "Restricted" : "Role default"}</span>
+          <Button variant="secondary" disabled={busy}
+            onClick={() => void change(permission, !restricted)}>{restricted ? `Restore ${label}` : `Restrict ${label}`}</Button>
+        </li>;
+      })}
+    </ul>}
+  </section>;
+}
+
 function WorkspaceScopeControls({ members, busy, onAction }) {
   const [scopeId, setScopeId] = useState("");
+  const [permissionScope, setPermissionScope] = useState(null);
   const [page, setPage] = useState(null);
   const [revision, setRevision] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -155,6 +246,7 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
 
   function reload() {
     setPage(null);
+    setPermissionScope(null);
     setLoadError("");
     setRevision(value => value + 1);
   }
@@ -221,9 +313,16 @@ function WorkspaceScopeControls({ members, busy, onAction }) {
       </div>}
       {!page && !loadError && <p role="status">Loading current grants…</p>}
       {page && <ul className="divide-y divide-line">
-        {page.grants.map(grant => <li key={grant.scopeId} className="flex flex-wrap items-center justify-between gap-2 py-2">
-          <span className="break-all text-sm">{grant.brandId} · {grant.memberId} · Expires {new Date(grant.expiresAt).toLocaleString()}</span>
-          <Button disabled={busy} variant="secondary" onClick={() => setScopeId(grant.scopeId)}>Select for revocation</Button>
+        {page.grants.map(grant => <li key={grant.scopeId} className="py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="break-all text-sm">{grant.brandId} · {grant.memberId} · Expires {new Date(grant.expiresAt).toLocaleString()}</span>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={busy} variant="secondary" onClick={() => setPermissionScope(grant.scopeId)}>Manage permissions</Button>
+              <Button disabled={busy} variant="secondary" onClick={() => setScopeId(grant.scopeId)}>Select for revocation</Button>
+            </div>
+          </div>
+          {permissionScope === grant.scopeId &&
+            <WorkspaceScopePermissions key={grant.scopeId} grant={grant} onClose={() => setPermissionScope(null)} />}
         </li>)}
       </ul>}
       {page?.grants.length === 0 && <p>No current workspace grants.</p>}
