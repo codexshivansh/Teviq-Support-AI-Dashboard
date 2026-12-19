@@ -297,3 +297,70 @@ test("keyboard users can revoke access and grant access to another Platform Owne
   }));
   assert.ok(layout.scrollWidth <= layout.width, JSON.stringify(layout));
 });
+
+test("a visible workspace directory keeps only currently verified grants", { timeout: 20000 }, async t => {
+  const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.clock.install();
+  const expire = new Date(Date.now() + 3600000).toISOString();
+  const first = { brandId: "first", name: "First private workspace", expiresAt: expire };
+  const second = { brandId: "second", name: "Second assigned workspace", expiresAt: expire };
+  const stalled = Promise.withResolvers();
+  const restore = Promise.withResolvers();
+  t.after(() => restore.resolve());
+  let reads = 0;
+  let initialDirectory = true;
+  await page.route("**/api/platform-team/**", async route => {
+    const request = route.request();
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    assert.equal(request.headers().authorization, "Bearer qa-browser-token");
+    const url = new URL(request.url());
+    let json;
+    if (url.pathname.endsWith("/me")) json = { role: "technical_admin" };
+    if (url.pathname.endsWith("/owner-transfers")) json = { transfers: [] };
+    if (url.pathname.endsWith("/workspaces") && !url.searchParams.has("after")) {
+      json = initialDirectory ? { workspaces: [first], next: "first" } : { workspaces: [second], next: null };
+    }
+    if (url.pathname.endsWith("/workspaces") && url.searchParams.get("after") === "first") {
+      json = { workspaces: [second], next: null };
+    }
+    if (url.pathname.endsWith("/workspaces/revalidate")) {
+      const { brandIds } = request.postDataJSON();
+      if (++reads === 1) assert.deepEqual(brandIds, ["first", "second"]);
+      else {
+        assert.deepEqual(brandIds, ["second"]);
+        stalled.resolve();
+        await restore.promise;
+      }
+      json = { brandIds: ["second"] };
+    }
+    assert.ok(json, url.pathname);
+    await route.fulfill({ json, headers });
+  });
+
+  await page.goto(new URL("/tests/fixtures/platform-workspace-scope.html", server.resolvedUrls.local[0]).href);
+  await page.getByRole("button", { name: "Load more workspaces" }).click();
+  const oldName = page.getByText(first.name, { exact: true });
+  const retainedName = page.getByText(second.name, { exact: true });
+  await retainedName.waitFor();
+  await page.clock.fastForward(30001);
+  await oldName.waitFor({ state: "detached" });
+  assert.equal(await retainedName.count(), 1);
+  await page.clock.fastForward(30001);
+  await stalled.promise;
+  await page.clock.fastForward(8001);
+  await page.getByRole("alert").getByText(/Platform access could not be verified/).waitFor();
+  assert.equal(await retainedName.count(), 0);
+  initialDirectory = false;
+  restore.resolve();
+  assert.equal(await retainedName.count(), 0);
+  await page.getByRole("button", { name: "Check access again" }).click();
+  await retainedName.waitFor();
+  assert.equal(await oldName.count(), 0);
+});

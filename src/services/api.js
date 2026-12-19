@@ -89,6 +89,11 @@ export const api = {
   platformTeamWorkspaces(after, signal) {
     return platformTeamPage("workspaces", after, signal);
   },
+  revalidatePlatformWorkspaceDirectory(brandIds, signal) {
+    return request("/api/platform-team/workspaces/revalidate", {
+      method: "POST", body: JSON.stringify({ brandIds }), requiresAuth: true, signal
+    });
+  },
   platformWorkspaceSetup(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
   },

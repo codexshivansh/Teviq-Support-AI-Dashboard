@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { PlatformInvitations } from "../components/PlatformInvitations";
@@ -768,6 +768,20 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
     return () => controller.abort();
   }, [billingPage, revision]);
 
+  const revalidateDirectory = useEffectEvent(async signal => {
+    if (billingPage || !directory.items.length) return;
+    const brandIds = directory.items.map(item => item.brandId);
+    const denied = new Set(brandIds);
+    for (let start = 0; start < brandIds.length; start += 50) {
+      const page = await api.revalidatePlatformWorkspaceDirectory(brandIds.slice(start, start + 50), signal);
+      if (signal.aborted) return;
+      for (const id of page.brandIds) denied.delete(id);
+    }
+    if (!denied.size) return;
+    setDirectory(current => ({ ...current, items: current.items.filter(item => !denied.has(item.brandId)) }));
+    setSelectedWorkspaceId(current => denied.has(current) ? null : current);
+  });
+
   const activeRole = profile?.role;
   useEffect(() => {
     if (!activeRole) return;
@@ -794,6 +808,8 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
           setSelectedWorkspaceId(null);
           setConfirmId(null);
           setRevision(value => value + 1);
+        } else if (!controller.signal.aborted) {
+          await revalidateDirectory(controller.signal);
         }
       } catch (failure) {
         if (!controller.signal.aborted) hide(errorText(failure));
@@ -815,7 +831,9 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
     try {
       if (kind === "workspaces") {
         const page = await api.platformTeamWorkspaces(directory.next);
-        setDirectory(current => ({ items: [...current.items, ...page.workspaces], next: page.next }));
+        setDirectory(current => current === directory
+          ? { items: [...current.items, ...page.workspaces], next: page.next }
+          : current);
       } else if (filteredMembers) {
         const page = await api.platformTeamMembers(filteredMembers.next, undefined, filteredMembers.filters);
         setFilteredMembers(current => ({ ...current, items: [...current.items, ...page.members], next: page.next }));
