@@ -244,6 +244,11 @@ export const api = {
   listWorkspaceOwnershipTransfers(signal) {
     return request("/api/workspace-team/ownership-transfers", { requiresAuth: true, signal, cache: "no-store" });
   },
+  workspaceTransferBillingAdvisory(brandId, signal) {
+    return request(`/api/workspace-team/${encodeURIComponent(brandId)}/ownership-transfers/billing-blockers`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
   requestWorkspaceOwnershipTransfer(brandId, recipientId) {
     return workspaceTeamRequest(brandId, "ownership-transfers", { method: "POST", payload: { recipientId } });
   },

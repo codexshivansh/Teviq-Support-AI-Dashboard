@@ -7,6 +7,7 @@ const id = "228f3986-1f35-4895-860d-4ac5b400a9ba";
 const base = "/api/workspace-team";
 const list = `${base}/ownership-transfers`;
 const workspace = `${base}/qa-workspace/ownership-transfers`;
+const billingPath = `${workspace}/billing-blockers`;
 const transfer = { id, brand_id: "qa-workspace", brand_name: "QA workspace", recipient_user_id: "recipient",
   expires_at: "2099-10-01T00:00:00Z" };
 let server;
@@ -24,8 +25,8 @@ after(async () => {
   try { await browser?.close(); } finally { await server?.close(); }
 });
 
-async function openTransfer(t, respond, { owner = false } = {}) {
-  const page = await browser.newPage();
+async function openTransfer(t, respond, { owner = false, viewport } = {}) {
+  const page = await browser.newPage({ viewport });
   t.after(() => page.close());
   const calls = [];
   await page.route("**/api/workspace-team/**", async route => {
@@ -85,6 +86,8 @@ test("recipient sees the billing hold and can retry after it clears", async t =>
     throw new Error("Unexpected recipient transfer request");
   });
   const accept = page.getByRole("button", { name: "Accept ownership" });
+  await accept.waitFor();
+  assert.equal(await page.getByRole("region", { name: "Transfer billing readiness" }).count(), 0);
   page.once("dialog", dialog => dialog.dismiss());
   await accept.click();
   assert.equal(calls.filter(call => call.method === "POST").length, 0);
@@ -95,6 +98,41 @@ test("recipient sees the billing hold and can retry after it clears", async t =>
   await page.getByRole("status").getByText(/Ownership accepted/).waitFor();
   await accept.waitFor({ state: "detached" });
   assert.deepEqual(calls.filter(call => call.method === "POST").map(call => call.body), [null, null]);
+});
+
+test("the owner can check transfer billing without changing nomination or exposing billing data", async t => {
+  let checks = 0;
+  const { page, calls } = await openTransfer(t, ({ path }) => {
+    if (path === list) return { json: { transfers: [] } };
+    assert.equal(path, billingPath);
+    checks += 1;
+    if (checks === 1) return { json: { blockers: [
+      "subscription_payment_review", "checkout_unresolved", "fixture_unknown_private_code"
+    ], snapshot: "fixture_private_snapshot" } };
+    if (checks === 2) return { status: 403, json: { error: "workspace_transfer_unavailable" } };
+    return { json: { blockers: [] } };
+  }, { owner: true, viewport: { width: 320, height: 740 } });
+  const region = page.getByRole("region", { name: "Transfer billing readiness" });
+  const check = region.getByRole("button", { name: "Check billing readiness" });
+  const nomination = page.getByRole("combobox", { name: "New owner" });
+  await nomination.selectOption("recipient");
+  assert.equal(checks, 0);
+  await check.press("Enter");
+  await region.getByText("A subscription payment needs review.", { exact: true }).waitFor();
+  assert.equal(await region.getByRole("listitem").count(), 3);
+  assert.equal(await region.getByText("fixture_unknown_private_code").count(), 0);
+  assert.equal(await region.getByText("fixture_private_snapshot").count(), 0);
+  assert.equal(await region.getByRole("link", { name: "Review plans and payment" }).getAttribute("href"), "/billing");
+  assert.equal(await region.evaluate(element => element.scrollWidth <= element.clientWidth + 1), true);
+  assert.equal(await nomination.inputValue(), "recipient");
+
+  await check.press("Enter");
+  await region.getByRole("alert").filter({ hasText: "Only the current workspace owner can check transfer billing." }).waitFor();
+  assert.equal(await region.getByRole("listitem").count(), 0);
+  await check.press("Enter");
+  await region.getByRole("status").filter({ hasText: "Billing is checked again when the nominee accepts." }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Request transfer" }).isEnabled(), true);
+  assert.ok(calls.every(call => call.method === "GET"));
 });
 
 test("disabled staging endpoint hides transfer controls", async t => {
