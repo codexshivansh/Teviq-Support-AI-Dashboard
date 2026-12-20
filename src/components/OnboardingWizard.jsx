@@ -17,8 +17,7 @@ import { api } from "../services/api";
 
 const STEP_KEY = "teviq_onboarding_step";
 const MINIMIZED_KEY = "teviq_onboarding_minimized";
-import { WIDGET_URL } from "../data/widget";
-const API_URL = "https://teviq-support-ai-backend.onrender.com";
+import { WIDGET_API_URL, WIDGET_URL } from "../data/widget";
 
 const brandCategories = ["Fashion", "Beauty", "Electronics", "Home & Living", "Sports", "Other"];
 const supportLanguages = ["Hindi", "English", "Hinglish"];
@@ -394,7 +393,7 @@ function WidgetStep({ brandId, onComplete, completing }) {
     () => `<script
   src="${WIDGET_URL}"
   data-brand-id="${brandId}"
-  data-api-url="${API_URL}">
+  data-api-url="${WIDGET_API_URL}">
 </script>`,
     [brandId]
   );

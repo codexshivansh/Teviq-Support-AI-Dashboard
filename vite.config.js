@@ -27,7 +27,8 @@ export default defineConfig(({ mode }) => {
     const apiOrigin = httpsOrigin(api);
     const testSiteOrigin = httpsOrigin(testSite);
     const testDashboardOrigin = httpsOrigin(testDashboard);
-    const widgetConfigured = testSiteOrigin && widget === `${testSiteOrigin}/widget-v1.4.0.js`;
+    const widgetConfigured = testSiteOrigin && ['v1.4.0', 'v1.4.1']
+      .some(version => widget === `${testSiteOrigin}/widget-${version}.js`);
     if (env.VITE_BILLING_TEST_ENABLED !== "true" || env.VITE_ENABLE_DEMO_LOGIN === "true" || !apiOrigin || !testDashboardOrigin ||
         !widgetConfigured ||
         new Set([apiOrigin, testSiteOrigin, testDashboardOrigin]).size !== 3 ||

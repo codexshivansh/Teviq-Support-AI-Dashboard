@@ -1,4 +1,7 @@
-export const WIDGET_URL = "https://www.teviq.in/widget-v1.4.0.js";
+const billingPreview = import.meta.env.MODE === "billing-test";
+export const WIDGET_URL = billingPreview ? import.meta.env.VITE_WIDGET_URL : "https://www.teviq.in/widget-v1.4.0.js";
+export const WIDGET_API_URL = billingPreview
+  ? import.meta.env.VITE_API_BASE_URL : "https://teviq-support-ai-backend.onrender.com";
 export const DEFAULT_APPEARANCE = {
   backgroundColor: "#fffefa", textColor: "#211f1c", mutedColor: "#77736d",
   headerColor: "#fffefa", borderColor: "#e8e5df", botBubbleColor: "#f5f3ef",

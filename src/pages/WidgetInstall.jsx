@@ -4,8 +4,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 
-import { WIDGET_URL } from "../data/widget";
-const API_URL = "https://teviq-support-ai-backend.onrender.com";
+import { WIDGET_API_URL, WIDGET_URL } from "../data/widget";
 
 function StepList({ title, steps }) {
   return (
@@ -31,7 +30,7 @@ export function WidgetInstall({ brandId, onBrandChange }) {
     () => `<script
   src="${WIDGET_URL}"
   data-brand-id="${brandId}"
-  data-api-url="${API_URL}">
+  data-api-url="${WIDGET_API_URL}">
 </script>`,
     [brandId]
   );
@@ -123,7 +122,7 @@ export function WidgetInstall({ brandId, onBrandChange }) {
           <div className="mt-5 grid gap-3">
             {[
               ["Widget CDN", WIDGET_URL],
-              ["Backend API", API_URL],
+              ["Backend API", WIDGET_API_URL],
               ["Brand ID", brandId]
             ].map(([label, value]) => (
               <div key={label} className="rounded-2xl border border-line bg-white/70 p-3 dark:bg-white/5">
