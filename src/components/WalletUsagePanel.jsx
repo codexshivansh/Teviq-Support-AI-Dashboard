@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
+import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
 import { formatWalletCredit as money } from '../lib/formatWalletCredit';
@@ -63,6 +64,7 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
   const [rechargeMessage, setRechargeMessage] = useState('');
   const [rechargeBusy, setRechargeBusy] = useState(false);
   const [refreshKey, refresh] = useState(0);
+  const checkoutLifecycle = useCheckoutLifecycle(brandId);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -159,11 +161,14 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
   }
   async function startRecharge() {
     if (!rechargeQuote || openRecharge) return;
+    const scope = checkoutLifecycle.current;
     setRechargeBusy(true);
     setRechargeMessage('Creating a secure Razorpay test order…');
     try {
       await loadCheckout();
+      if (!scope.active) return;
       const { recharge, keyId } = await api.createWalletRecharge(brandId, rechargeQuote);
+      if (!scope.active) return;
       setRechargeId(recharge.id);
       setRechargeQuote(null);
       if (recharge.netPaise !== rechargeQuote.netPaise || recharge.taxPaise !== rechargeQuote.taxPaise ||
@@ -172,7 +177,7 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
         return;
       }
       setRechargeMessage('Order created. Complete payment in Razorpay, then check its status here.');
-      const checkout = new window.Razorpay({
+      const checkout = scope.prepare({
         key: keyId, order_id: recharge.orderId, amount: recharge.totalPaise,
         currency: recharge.currency, name: 'Teviq', description: 'Test prepaid AI credit recharge',
         handler: () => { void checkRecharge(recharge.id); },

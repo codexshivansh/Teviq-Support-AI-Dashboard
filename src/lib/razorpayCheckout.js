@@ -27,3 +27,44 @@ export function loadCheckout() {
   }
   return checkoutLoader;
 }
+
+export function createCheckoutSession(options, onFinish) {
+  let finished = false;
+  function finish() {
+    if (finished) return false;
+    finished = true;
+    onFinish();
+    return true;
+  }
+  const checkout = new window.Razorpay({
+    ...options,
+    handler(result) {
+      if (finish()) options.handler(result);
+    },
+    modal: {
+      ...options.modal,
+      ondismiss() {
+        if (finish()) options.modal.ondismiss();
+      }
+    }
+  });
+  function close() {
+    try { checkout.close?.(); } catch {
+      // Razorpay may already have closed its dialog.
+    }
+  }
+  function dispose() {
+    if (finish()) close();
+  }
+  return {
+    open() {
+      try { checkout.open(); } catch (error) {
+        dispose();
+        throw error;
+      }
+    },
+    finish,
+    close,
+    dispose
+  };
+}

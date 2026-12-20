@@ -336,3 +336,183 @@ test("billing access refresh preserves an open checkout until access actually en
   assert.deepEqual(await page.evaluate(() => window.checkoutCalls), { opened: 1, closed: 1 });
   assert.equal(creates, 1);
 });
+
+for (const revokeWhile of ["open", "creating the renewal", "loading checkout"]) {
+  test(`losing billing access while ${revokeWhile} prevents further renewal checkout activity`, { timeout: 20000 }, async t => {
+    const { page, url } = await openFixture(t);
+    const release = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    let allowed = true;
+    let creates = 0;
+    let refreshes = 0;
+    let scriptReads = 0;
+    const subscription = {
+      id: "fixture-subscription", planId: plan.id, amount: 99900,
+      status: "cancelled", cancelled: true, paidUntil: new Date(Date.now() + 7 * 86400000).toISOString()
+    };
+    await page.route("https://checkout.razorpay.com/v1/checkout.js", async route => {
+      scriptReads++;
+      if (revokeWhile === "loading checkout") {
+        pending.resolve();
+        await release.promise;
+      }
+      return route.fulfill({
+        contentType: "application/javascript",
+        body: `
+          window.checkoutCalls = { opened: 0, closed: 0 };
+          window.Razorpay = class {
+            constructor(options) { window.checkoutOptions = options; }
+            open() { window.checkoutCalls.opened++; }
+            close() {
+              window.checkoutCalls.closed++;
+              window.checkoutOptions.modal.ondismiss();
+            }
+          };
+        `
+      });
+    });
+    await page.route("**/api/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
+      if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+      if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription } });
+      if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+      if (path.endsWith("/renewal/refresh")) {
+        refreshes++;
+        return route.fulfill({ status: 403 });
+      }
+      if (path.endsWith("/renewal")) {
+        if (request.method() === "GET") return route.fulfill({ json: { renewal: null, consentVersion: "renewal-test-v1" } });
+        creates++;
+        assert.deepEqual(request.postDataJSON(), { consentVersion: "renewal-test-v1" });
+        if (revokeWhile === "creating the renewal") {
+          pending.resolve();
+          await release.promise;
+        }
+        return route.fulfill({ json: {
+          renewal: { status: "created", providerSubscriptionId: "sub_renewal_fixture" },
+          keyId: "rzp_test_browser_fixture"
+        } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+
+    try {
+      await page.goto(url);
+      await page.getByRole("checkbox", { name: /authorize a new 12-cycle mandate/ }).check();
+      await page.getByRole("button", { name: "Resume AutoPay", exact: true }).click();
+      if (revokeWhile === "open") {
+        await page.getByText(/Complete fresh authorization for the next billing cycle/).waitFor();
+        await page.evaluate(() => {
+          window.setBillingVisibility("hidden");
+          window.setBillingVisibility("visible");
+        });
+        await page.getByText(/Complete fresh authorization for the next billing cycle/).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.checkoutCalls), { opened: 1, closed: 0 });
+      } else {
+        await pending.promise;
+      }
+      allowed = false;
+      await page.evaluate(() => {
+        window.setBillingVisibility("hidden");
+        window.setBillingVisibility("visible");
+      });
+      await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+      if (revokeWhile === "creating the renewal") {
+        const responded = page.waitForResponse(response => response.url().endsWith("/renewal") && response.request().method() === "POST");
+        release.resolve();
+        await (await responded).finished();
+      } else {
+        release.resolve();
+        await page.waitForFunction(() => window.checkoutCalls);
+      }
+      await page.evaluate(() => window.checkoutOptions?.handler());
+      await page.clock.runFor(50);
+      assert.deepEqual(await page.evaluate(() => window.checkoutCalls ?? null),
+        revokeWhile === "open" ? { opened: 1, closed: 1 } : revokeWhile === "loading checkout" ? { opened: 0, closed: 0 } : null);
+      assert.equal(creates, 1);
+      assert.equal(refreshes, 0);
+      assert.equal(scriptReads, revokeWhile === "creating the renewal" ? 0 : 1);
+    } finally {
+      release.resolve();
+    }
+  });
+}
+
+for (const operation of ["manual recharge", "upgrade AutoPay"]) {
+  test(`billing access loss closes ${operation} and ignores its callback`, { timeout: 20000 }, async t => {
+    const { page, url } = await openFixture(t);
+    await page.addInitScript(() => {
+      window.checkoutCalls = { opened: 0, closed: 0 };
+      window.Razorpay = class {
+        constructor(options) { window.checkoutOptions = options; }
+        open() { window.checkoutCalls.opened++; }
+        close() {
+          window.checkoutCalls.closed++;
+          window.checkoutOptions.modal.ondismiss();
+        }
+      };
+    });
+    let allowed = true;
+    const followUps = [];
+    const standard = { id: "standard-test-v1", name: "Standard", amount_paise: 249900, features: ["widget", "whatsapp"] };
+    const paidUntil = new Date(Date.now() + 7 * 86400000).toISOString();
+    const subscription = { id: "fixture-subscription", planId: plan.id, amount: plan.amount_paise, status: "active", paidUntil };
+    const wallet = {
+      mode: "active", manualRechargeAvailable: true, balance: { availableSubpaise: "0", reservedSubpaise: "0" },
+      spendingCaps: { dailyCapSubpaise: null, cycleCapSubpaise: null, businessTimezone: "Asia/Kolkata" },
+      usageAlerts: [], recharges: [], transactions: []
+    };
+    const recharge = { id: "fixture-recharge", orderId: "order_fixture", netPaise: 10000,
+      totalPaise: 11800, taxPaise: 1800, taxBps: 1800, currency: "INR" };
+    const quote = {
+      id: "fixture-upgrade", currentPlan: "Starter", targetPlan: "Standard", targetPlanId: standard.id,
+      addedFeatures: ["whatsapp"], subtotalPaise: 82000, taxPaise: 14760, totalPaise: 96760,
+      nextMonthlyPaise: standard.amount_paise, currency: "INR", includedTokenIncrement: "1080000",
+      renewalAt: paidUntil, expiresAt: new Date(Date.now() + 600000).toISOString(),
+      consentVersion: "upgrade-test-v1"
+    };
+    await page.route("**/api/**", route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
+      if (path === "/api/subscriptions/plans") return route.fulfill({ json: { ...starter, plans: [plan, standard] } });
+      if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription } });
+      if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+      if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+      if (path === "/api/wallet/fixture/summary") return route.fulfill({ json: { wallet } });
+      if (path === "/api/wallet/fixture/quote") return route.fulfill({ json: { quote: recharge } });
+      if (path === "/api/wallet/fixture/recharges") return route.fulfill({ json: { recharge, keyId: "rzp_test_fixture" } });
+      if (path.endsWith("/paid-upgrade")) return route.fulfill({ json: { available: true, upgrade: null } });
+      if (path.endsWith("/paid-upgrade/quote")) return route.fulfill({ json: { quote } });
+      if (path.endsWith("/paid-upgrade/fixture-upgrade/confirm")) return route.fulfill({ json: {
+        upgrade: { stage: "authorize", quote },
+        authorization: { keyId: "rzp_test_fixture", providerSubscriptionId: "sub_fixture_upgrade" }
+      } });
+      if (path.endsWith("/fixture-recharge") || path.endsWith("/fixture-upgrade/refresh")) followUps.push(path);
+      return route.fulfill({ status: 403 });
+    });
+
+    await page.goto(url);
+    if (operation === "manual recharge") {
+      await page.getByRole("button", { name: "Get total", exact: true }).click();
+      await page.getByRole("button", { name: "Continue to Razorpay test checkout", exact: true }).click();
+    } else {
+      await page.getByLabel("Target plan", { exact: true }).selectOption(standard.id);
+      await page.getByRole("button", { name: "Get exact quote for Standard", exact: true }).click();
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "Continue to AutoPay", exact: true }).click();
+    }
+    await page.waitForFunction(() => window.checkoutCalls.opened === 1);
+    allowed = false;
+    await page.evaluate(() => {
+      window.setBillingVisibility("hidden");
+      window.setBillingVisibility("visible");
+    });
+    await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+    await page.evaluate(() => window.checkoutOptions.handler());
+    await page.clock.runFor(50);
+    assert.deepEqual(await page.evaluate(() => window.checkoutCalls), { opened: 1, closed: 1 });
+    assert.deepEqual(followUps, []);
+  });
+}

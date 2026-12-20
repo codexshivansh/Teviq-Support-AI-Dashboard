@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
@@ -7,6 +7,7 @@ import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
+import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { scheduledDowngradeOptions, awaitingDowngradePayment, downgradeRenewalFailed } from '../lib/scheduledDowngrade';
 import { watchTrialCheckout, refreshedSubscriptionMessage } from '../lib/trialCheckoutStatus';
 
@@ -166,20 +167,11 @@ function TrialBilling({ brandId }) {
   const busy = requestPending || authorizationOpen;
   const statusReady = statusLoad === 'ready';
   const catalogReady = catalogLoad === 'ready';
-  const trialCheckout = useRef(null);
-  const mounted = useRef(false);
+  const checkoutLifecycle = useCheckoutLifecycle(brandId);
 
   const handlePaymentHistoryError = useCallback(error => {
     if ([401, 403, 409].includes(error.status)) setPayments([]);
     setPaymentHistoryError(true);
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      trialCheckout.current?.dispose();
-    };
   }, []);
 
   useEffect(() => {
@@ -229,62 +221,47 @@ function TrialBilling({ brandId }) {
     return () => { active = false; };
   }, [brandId, handlePaymentHistoryError]);
 
-  async function openAuthorization(current, keyId) {
+  async function openAuthorization(scope, current, keyId) {
     setMessage('Opening Razorpay checkout…');
     await loadCheckout();
-    if (!mounted.current) return;
+    if (!scope.active) return;
     let stopWatching;
-    let finished = false;
-    function finish() {
-      if (finished) return false;
-      finished = true;
-      stopWatching?.();
-      trialCheckout.current = null;
-      return true;
-    }
-    const checkout = new window.Razorpay({
+    const checkout = scope.prepare({
       key: keyId,
       subscription_id: current.providerSubscriptionId,
       name: 'Teviq',
       description: 'Authorize monthly autopay from the displayed first-charge date',
       handler: () => {
-        if (!finish()) return;
         setAuthorizationOpen(false);
         void act('refresh');
       },
       modal: { ondismiss: () => {
-        if (!finish()) return;
         setAuthorizationOpen(false);
         void act('refresh');
       } }
+    }, () => {
+      stopWatching?.();
     });
-    function closeCheckout() {
-      try { checkout.close?.(); } catch {
-        // Razorpay may have already closed its dialog.
-      }
-    }
-    trialCheckout.current = { dispose() { if (finish()) closeCheckout(); } };
     setAuthorizationOpen(true);
     try {
       checkout.open();
-      if (!finished) {
+      if (scope.checkout === checkout) {
         stopWatching = watchTrialCheckout({
           providerSubscriptionId: current.providerSubscriptionId,
           readStatus: signal => api.subscriptionStatus(brandId, { signal }),
           onConfirmed(subscription, state) {
-            if (!finish()) return;
+            if (!checkout.finish()) return;
             setSubscription(subscription);
             setAuthorizationOpen(false);
             setMessage(state === 'authorized' ? 'Authorization confirmed. Your access dates are shown below.'
               : state === 'review' ? 'Contact Teviq support to review this payment.'
               : 'This authorization has ended. Review your billing status below.');
-            closeCheckout();
+            checkout.close();
           }
         });
         setMessage('Complete authorization in Razorpay. Teviq is checking for confirmation.');
       }
     } catch (error) {
-      finish();
       setAuthorizationOpen(false);
       throw error;
     }
@@ -306,6 +283,7 @@ function TrialBilling({ brandId }) {
   }
 
   async function act(action, planId) {
+    const scope = checkoutLifecycle.current;
     setRecoveryUrl('');
     if (action === 'start' || action === 'restart') {
       setOpeningPlan(planId);
@@ -317,6 +295,7 @@ function TrialBilling({ brandId }) {
       const result = action === 'start'
         ? await api.startSubscription(brandId, planId, consentVersion)
         : await api.subscriptionAction(brandId, action, action === 'restart' ? { consentVersion, planId } : undefined);
+      if (!scope.active) return;
       setSubscription(result.subscription);
       if (action === 'refresh') {
         try {
@@ -328,7 +307,7 @@ function TrialBilling({ brandId }) {
         }
       }
       if (['start', 'restart'].includes(action) && result.subscription?.providerSubscriptionId) {
-        await openAuthorization(result.subscription, result.keyId);
+        await openAuthorization(scope, result.subscription, result.keyId);
       } else if (action === 'cancel') {
         const cancellationMessage = result.subscription?.cancelled
           ? 'Cancellation confirmed. No future subscription charge is scheduled.'
@@ -399,12 +378,14 @@ function TrialBilling({ brandId }) {
 
   async function startRenewal() {
     if (!renewalConsentCurrent) return;
+    const scope = checkoutLifecycle.current;
     setBusy(true);
     setMessage(immediateRenewal ? 'Preparing your new paid subscription…' : 'Preparing a fresh mandate for the next billing cycle…');
     try {
       const planId = immediateRenewal ? reactivationPlanId : scheduledDowngrade ? downgradePlanId : undefined;
       const expectedPaidUntil = scheduledDowngrade ? renewalConsent.paidUntil : undefined;
       const result = await api.startSubscriptionRenewal(brandId, activeRenewalConsentVersion, planId, expectedPaidUntil);
+      if (!scope.active) return;
       setRenewal(result.renewal);
       if (awaitingDowngradePayment(result.renewal)) {
         setMessage('AutoPay is already authorized. Waiting for the next verified payment.');
@@ -417,7 +398,8 @@ function TrialBilling({ brandId }) {
         return;
       }
       await loadCheckout();
-      const checkout = new window.Razorpay({
+      if (!scope.active) return;
+      const checkout = scope.prepare({
         key: result.keyId,
         subscription_id: result.renewal.providerSubscriptionId,
         name: 'Teviq',
@@ -432,7 +414,9 @@ function TrialBilling({ brandId }) {
       });
       setAuthorizationOpen(true);
       checkout.open();
-      setMessage(result.renewal.immediateCharge ? 'Confirm the monthly price and authorize payment in Razorpay.' : 'Complete fresh authorization for the next billing cycle. Check any upfront amount shown by Razorpay.');
+      if (scope.checkout === checkout) {
+        setMessage(result.renewal.immediateCharge ? 'Confirm the monthly price and authorize payment in Razorpay.' : 'Complete fresh authorization for the next billing cycle. Check any upfront amount shown by Razorpay.');
+      }
     } catch (error) {
       setAuthorizationOpen(false);
       setMessage(error.message);

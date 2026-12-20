@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
+import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 
 const money = paise => (paise / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 const tokens = value => BigInt(value).toLocaleString('en-IN');
@@ -86,6 +87,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
   const running = useRef(false);
   const previousApplied = useRef(null);
   const alive = useRef(true);
+  const checkoutLifecycle = useCheckoutLifecycle(brandId);
   const notifyApplied = useRef(onApplied);
   useEffect(() => { notifyApplied.current = onApplied; }, [onApplied]);
 
@@ -225,30 +227,27 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
 
   function startAuthorization(quote) {
     if (deadlinePassed(quote.expiresAt)) return;
+    const scope = checkoutLifecycle.current;
     return run('Preparing secure AutoPay authorization…', async () => {
       const result = await sendAction(quote.id, 'confirm', consent(quote, quote.consentVersion));
-      if (!alive.current) return;
+      if (!scope.active) return;
       setUpgrade(result.upgrade);
       setDraft(null);
       setPaymentAccepted(false);
       if (!result.authorization) return;
       await loadCheckout();
-      if (!alive.current) return;
+      if (!scope.active) return;
       if (deadlinePassed(quote.expiresAt)) return;
-      let authorizationReturned = false;
-      const checkout = new window.Razorpay({
+      const checkout = scope.prepare({
         key: result.authorization.keyId, subscription_id: result.authorization.providerSubscriptionId,
         name: 'Teviq',
         description: 'Authorize the new monthly plan from the original renewal date',
         handler: () => {
-          if (!alive.current || authorizationReturned) return;
-          authorizationReturned = true;
           setModalOpen(false);
           setAuthorizationCheck(quote.id);
           void checkStatus(quote.id, 'refresh', true);
         },
         modal: { ondismiss: () => {
-          if (!alive.current || authorizationReturned) return;
           setModalOpen(false);
           setAuthorizationCheck(quote.id);
           setMessage('AutoPay window closed. Continue authorization or check its status.');
