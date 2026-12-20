@@ -3,6 +3,8 @@ import { api } from "../services/api";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { GroqWorkspaceAllocations } from "./GroqWorkspaceAllocations";
+import { decimalAmount, formatMinorCurrency, parseMinorCurrency } from "../lib/minorCurrency";
 
 const inputClass = "block w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500";
 const moneyLabels = {
@@ -22,28 +24,6 @@ const textFields = [
   { name: "documentSha256", label: "SHA-256 of the document" }
 ];
 
-const formatters = Object.fromEntries(["INR", "USD"].map(currency => [
-  currency,
-  new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency })
-]));
-
-function decimalAmount(minor) {
-  const padded = minor.padStart(3, "0");
-  return padded.slice(0, -2) + "." + padded.slice(-2);
-}
-
-function formatAmount(minor, currency) {
-  const [whole, fractional] = decimalAmount(minor).split(".");
-  return formatters[currency].formatToParts(BigInt(whole))
-    .map(part => part.type === "fraction" ? fractional : part.value).join("");
-}
-
-function minorAmount(decimal) {
-  if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(decimal)) throw new Error("invalid_amount");
-  const [whole, fraction = ""] = decimal.split(".");
-  return (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"))).toString();
-}
-
 function defaultPeriod() {
   const now = Date.now();
   const date = milliseconds => new Date(milliseconds).toISOString().slice(0, 10);
@@ -53,7 +33,7 @@ function defaultPeriod() {
 function paidAmountRows(row) {
   return moneyFields.map(field => <div key={field} className="min-w-0">
     <dt className="text-xs font-medium text-muted">{moneyLabels[field]}</dt>
-    <dd className="mt-0.5 break-words font-semibold tabular-nums text-ink">{formatAmount(row[field], row.currency)}</dd>
+    <dd className="mt-0.5 break-words font-semibold tabular-nums text-ink">{formatMinorCurrency(row[field], row.currency)}</dd>
   </div>);
 }
 
@@ -167,7 +147,7 @@ export function GroqBillingEvidence() {
     if (!draft || saveRequest.current) return;
     const payload = Object.fromEntries(new FormData(event.currentTarget));
     try {
-      for (const field of moneyFields) payload[field] = minorAmount(payload[field].trim());
+      for (const field of moneyFields) payload[field] = parseMinorCurrency(payload[field].trim());
       if (BigInt(payload.subtotalMinor) + BigInt(payload.taxMinor) - BigInt(payload.appliedCreditsMinor) !==
           BigInt(payload.totalMinor)) throw new Error("invalid_total");
     } catch {
@@ -260,6 +240,7 @@ export function GroqBillingEvidence() {
                 onClick={() => { setMessage(""); setDraft({ invoice }); }}>Correct invoice</Button>
             </div>
             <dl className="grid gap-2 sm:grid-cols-4">{paidAmountRows(invoice)}</dl>
+            <GroqWorkspaceAllocations key={invoice.revision} invoice={invoice} />
             <details className="text-sm text-muted">
               <summary className="cursor-pointer font-medium text-ink">Source and review details</summary>
               <dl className="mt-2 grid gap-2 break-all sm:grid-cols-2">

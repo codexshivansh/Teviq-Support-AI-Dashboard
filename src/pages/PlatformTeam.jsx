@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { GroqBillingEvidence } from "../components/GroqBillingEvidence";
+import { AllocatedGroqAmounts } from "../components/GroqWorkspaceAllocations";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
@@ -670,6 +671,20 @@ const subscriptionLedger = {
   }
 };
 
+const billedGroqLedger = {
+  name: "billed Groq costs",
+  heading: "Billed Groq costs",
+  load: api.workspaceGroqBilledCost,
+  refreshLabel: "Refresh billed Groq costs",
+  render(summary) {
+    if (summary.currencies.length === 0) return <p className="text-sm text-muted">No reviewed allocation for this period.</p>;
+    return summary.currencies.map(row => <div className="space-y-2" key={row.currency}>
+      <p className="text-sm text-muted">{row.currency} · {row.invoices} {row.invoices === 1 ? "reviewed invoice" : "reviewed invoices"}</p>
+      <AllocatedGroqAmounts amounts={row} currency={row.currency} />
+    </div>);
+  }
+};
+
 const prepaidWalletLedger = {
   name: "prepaid wallet ledger",
   heading: "Prepaid wallet ledger",
@@ -696,6 +711,7 @@ function WorkspaceLedger({ brandId, ledger }) {
     let controller;
     let timeout;
     let refresh;
+    let expiry;
     function load() {
       const request = new AbortController();
       controller = request;
@@ -708,6 +724,13 @@ function WorkspaceLedger({ brandId, ledger }) {
       ledger.load(brandId, request.signal).then(result => {
         if (request.signal.aborted) return;
         setSummary(result);
+        clearTimeout(expiry);
+        if (result.scopeExpiresAt) expiry = setTimeout(() => {
+          controller?.abort();
+          clearTimeout(refresh);
+          setSummary(null);
+          setError("Workspace access expired.");
+        }, Math.max(0, Math.min(Date.parse(result.scopeExpiresAt) - Date.now(), 86400000)));
         refresh = setTimeout(load, 30000);
       }).catch(failure => {
         if (request.signal.aborted) return;
@@ -720,6 +743,7 @@ function WorkspaceLedger({ brandId, ledger }) {
       controller?.abort();
       clearTimeout(timeout);
       clearTimeout(refresh);
+      clearTimeout(expiry);
     };
   }, [brandId, ledger, open, revision]);
 
@@ -737,7 +761,7 @@ function WorkspaceLedger({ brandId, ledger }) {
     </div>
     {!summary && !error && <p role="status" className="text-sm text-muted">Checking ledger access…</p>}
     {error && <p role="alert" className="text-sm text-muted">{error}</p>}
-    {summary && <>
+    {summary && (ledger.render ? ledger.render(summary) : <>
       {ledger.balances && <>
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           {Object.entries(ledger.balances).map(([key, label]) => <div key={key} className="min-w-0">
@@ -751,7 +775,7 @@ function WorkspaceLedger({ brandId, ledger }) {
           <dt>{label}</dt><dd className="break-words text-muted">{ledger.format(summary[key])}</dd>
         </div>)}
       </dl>
-    </>}
+    </>)}
     {(summary || error) && <Button variant="secondary" onClick={() => {
       setSummary(null);
       setError("");
@@ -876,7 +900,10 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
       {["platform_owner", "cofounder_admin", "technical_admin"].includes(role) &&
         <AssistantSettingsEditor brandId={brandId} loadSettings={api.platformAssistantSettings}
           updateSettings={api.updatePlatformAssistantSettings} errorText={errorText} />}
-      {["platform_owner", "cofounder_admin"].includes(role) && <WorkspaceLedger brandId={brandId} ledger={subscriptionLedger} />}
+      {["platform_owner", "cofounder_admin"].includes(role) && <>
+        <WorkspaceLedger brandId={brandId} ledger={subscriptionLedger} />
+        <WorkspaceLedger brandId={brandId} ledger={billedGroqLedger} />
+      </>}
       {role === "platform_owner" && <>
         <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />
         <WorkspaceFundedUsageReview brandId={brandId} />

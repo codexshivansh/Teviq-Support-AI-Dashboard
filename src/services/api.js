@@ -96,6 +96,21 @@ export const api = {
       method: "POST", requiresAuth: true, body: JSON.stringify(invoice), signal
     });
   },
+  readGroqWorkspaceAllocations(invoiceId, signal) {
+    return request(`/api/platform-team/groq-billing-evidence/${encodeURIComponent(invoiceId)}/workspace-allocations`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  recordGroqWorkspaceAllocations(invoiceId, allocation, signal) {
+    return request(`/api/platform-team/groq-billing-evidence/${encodeURIComponent(invoiceId)}/workspace-allocations`, {
+      method: "POST", requiresAuth: true, body: JSON.stringify(allocation), signal
+    });
+  },
+  workspaceGroqBilledCost(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/groq-billed-cost`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
   platformTeamWorkspaces(after, signal) {
     return platformTeamPage("workspaces", after, signal);
   },
