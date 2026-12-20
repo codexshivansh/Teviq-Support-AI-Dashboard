@@ -1,17 +1,20 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../services/api';
-import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, formatRupees } from '../lib/creditPresentation';
+import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../lib/creditPresentation';
 import { CreditRecharge } from './CreditRecharge';
 
 const button = 'rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const channels = [['website', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']];
 const paymentStatus = { paid: 'Paid', pending: 'Pending', refunded: 'Refunded', review: 'Under review' };
+const month = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export function CreditBillingPanel({ brandId }) {
   const rangeId = useId();
+  const intervalId = useId();
   const [snapshot, setSnapshot] = useState({ data: null, status: 'loading' });
   const [report, setReport] = useState({ data: null, status: 'loading' });
   const [range, setRange] = useState(30);
+  const [interval, setInterval] = useState('day');
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -41,11 +44,12 @@ export function CreditBillingPanel({ brandId }) {
 
   const balance = snapshot.data;
   const usage = report.data;
+  const conversations = usage?.conversations;
   const included = balance?.includedCredits;
   const allowance = included ? creditUnits(included.allowance) : 0n;
   const cycleUsed = included ? creditUnits(included.used) + creditUnits(included.purchasedUsed) : 0n;
   const percentage = allowance ? Number(creditUnits(included.used) * 10_000n / allowance) / 100 : 0;
-  const estimate = balance ? estimateConversations(balance.totalAvailableCredits) : null;
+  const estimate = balance ? estimateConversations(balance.totalAvailableCredits, conversations?.averageCredits) : null;
 
   return <section aria-labelledby="credit-balance-heading" className="space-y-5 rounded-3xl border border-line bg-panel p-4 text-ink sm:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -59,7 +63,8 @@ export function CreditBillingPanel({ brandId }) {
         <div>
           <p className="text-sm font-medium text-muted">Available credits</p>
           <p className="mt-1 break-words text-3xl font-semibold tabular-nums">{formatCredits(balance.totalAvailableCredits)}</p>
-          {estimate && <p className="mt-2 text-sm text-muted">{estimate} · depends on conversation length and complexity</p>}
+          {estimate && <p className="mt-2 text-sm text-muted">{estimate} · {conversations?.averageCredits
+            ? 'based on usage in the selected period' : 'depends on conversation length and complexity'}</p>}
         </div>
         <div className="space-y-1 text-sm">
           <p>Included credits available <strong className="tabular-nums">{formatCredits(included?.available || '0')}</strong></p>
@@ -108,15 +113,36 @@ export function CreditBillingPanel({ brandId }) {
       {usage && <>
         <p className="mt-4 text-lg font-semibold">{formatCredits(usage.consumedCredits)} credits used</p>
         <p className="text-sm text-muted">{usage.completedRequests} settled AI requests{usage.pendingRequests > 0 && ` · ${usage.pendingRequests} pending`}</p>
+        {conversations && <div className="mt-4 space-y-2 border-t border-line pt-4">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted">AI-handled conversations</dt>
+              <dd className="font-semibold">{conversations.ai.toLocaleString('en-IN')}</dd></div>
+            <div><dt className="text-muted">Conversations with team replies</dt>
+              <dd className="font-semibold">{conversations.human.toLocaleString('en-IN')}</dd></div>
+          </dl>
+          <p className="text-sm text-muted">{conversations.aiReplies.toLocaleString('en-IN')} AI replies · {conversations.humanReplies.toLocaleString('en-IN')} team replies</p>
+          {conversations.averageCredits && <p className="text-sm text-muted">Average {formatCredits(conversations.averageCredits)} credits per AI conversation</p>}
+          {creditUnits(conversations.playgroundCredits) > 0n && <p className="text-sm text-muted">AI Playground usage {formatCredits(conversations.playgroundCredits)} credits</p>}
+          {creditUnits(conversations.otherCredits) > 0n && <p className="text-sm text-muted">{formatCredits(conversations.otherCredits)} credits without a matched AI reply</p>}
+        </div>}
         <dl className="mt-4 grid gap-3 sm:grid-cols-3">
           {channels.map(([id, label]) => <div key={id} className="rounded-lg border border-line p-3">
             <dt className="text-sm text-muted">{label}</dt><dd className="font-semibold">{formatCredits(usage.channels[id])} credits</dd>
           </div>)}
         </dl>
         {usage.daily.length > 0 ? <details className="mt-4">
-          <summary className="cursor-pointer text-sm font-semibold">Daily usage</summary>
-          <ul className="mt-2 divide-y divide-line text-sm">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2">
-            <time dateTime={row.day}>{row.day}</time><span>{formatCredits(row.credits)} credits</span>
+          <summary className="cursor-pointer text-sm font-semibold">Usage history</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor={intervalId}>Group by</label>
+            <select id={intervalId} value={interval} onChange={event => setInterval(event.target.value)}
+              className="rounded-lg border border-line bg-panel p-2">
+              <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
+            </select>
+          </div>
+          <ul className="mt-2 divide-y divide-line text-sm">{groupCreditUsage(usage.daily, interval).map(row => <li key={row.start} className="flex justify-between gap-3 py-2">
+            <time dateTime={interval === 'month' ? row.start.slice(0, 7) : row.start}>
+              {interval === 'month' ? month.format(new Date(`${row.start}T00:00:00Z`)) : interval === 'week' ? `Week of ${row.start}` : row.start}
+            </time><span>{formatCreditUnits(row.units)} credits</span>
           </li>)}</ul>
         </details> : <p className="mt-3 text-sm text-muted">No settled usage in this period.</p>}
       </>}

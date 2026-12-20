@@ -732,8 +732,13 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
     } } });
     if (path.endsWith("/credit-usage")) {
       usageRanges.push(requestUrl.searchParams.get("from"));
-      return route.fulfill({ json: { usage: { consumedCredits: "0.123", completedRequests: 1, pendingRequests: 1,
-        channels: { website: "0", whatsapp: "0.123", instagram: "0" }, daily: [{ day: "2026-12-21", credits: "0.123" }] } } });
+      const filtered = usageRanges.length === 2;
+      const credits = filtered ? "82.123" : "105.733";
+      return route.fulfill({ json: { usage: { consumedCredits: credits, completedRequests: 14, pendingRequests: 1,
+        conversations: { ai: 10, human: 3, aiReplies: 11, humanReplies: 4, averageCredits: filtered ? "7.7" : null,
+          matchedCredits: "77", playgroundCredits: "1.012", otherCredits: filtered ? "4.111" : "27.721" },
+        channels: { website: "1.012", whatsapp: "55.5", instagram: filtered ? "25.611" : "49.221" },
+        daily: [{ day: "2026-12-21", credits }] } } });
     }
     if (path === "/api/billing/credit-offer") return route.fulfill({ json: { recharge: {
       minimumCredits: 500, maximumCredits: 10000, recommendedQuantity: 1000, taxConfigured: true,
@@ -760,7 +765,19 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
   await panel.getByText("About 75–150 conversations", { exact: false }).waitFor();
   assert.equal(await panel.getByRole("progressbar").getAttribute("value"), "25.04");
   await panel.getByLabel("Usage range", { exact: true }).selectOption("7");
-  await panel.getByText("0.123 credits used", { exact: true }).waitFor();
+  await panel.getByText("82.123 credits used", { exact: true }).waitFor();
+  await panel.getByText("About 97 conversations", { exact: false }).waitFor();
+  await panel.getByText("11 AI replies · 4 team replies", { exact: true }).waitFor();
+  await panel.getByText("AI Playground usage 1.012 credits", { exact: true }).waitFor();
+  await panel.getByText("Usage history", { exact: true }).click();
+  await panel.getByLabel("Group by", { exact: true }).selectOption("month");
+  await panel.getByText("Dec 2026", { exact: true }).waitFor();
+  if (process.env.CREDIT_ANALYTICS_SCREENSHOT) {
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, height: 1100 });
+    await panel.getByRole("region", { name: "Credit usage" }).screenshot({ path: process.env.CREDIT_ANALYTICS_SCREENSHOT });
+    await page.setViewportSize(viewport);
+  }
   assert.equal(usageRanges.length, 2);
   assert.notEqual(usageRanges[0], usageRanges[1]);
 

@@ -24,9 +24,15 @@ export function formatRupees(paise) {
   return `₹${numbers.format(units / 100n)}${fraction ? `.${fraction.toString().padStart(2, '0')}` : ''}`;
 }
 
-export function estimateConversations(credits) {
+export function estimateConversations(credits, averageCredits) {
   const units = creditUnits(credits);
   if (units === 0n) return null;
+  const average = averageCredits ? creditUnits(averageCredits) : 0n;
+  if (average > 0n) {
+    const estimate = units / average;
+    if (estimate === 0n) return 'Fewer than 1 conversation estimated';
+    return `About ${numbers.format(estimate)} conversation${estimate === 1n ? '' : 's'}`;
+  }
   const low = units / 10_000n;
   const high = units / 5_000n;
   if (high === 0n) return 'Fewer than 1 conversation estimated';
@@ -44,4 +50,20 @@ export function billingRange(days, now = new Date()) {
 
 export function formatBillingDate(value) {
   return `${dateTime.format(new Date(value))} IST`;
+}
+
+export function groupCreditUsage(daily, interval) {
+  const groups = new Map();
+  for (const { day, credits } of daily) {
+    let start = day;
+    if (interval === 'week') {
+      const monday = new Date(`${day}T00:00:00Z`);
+      monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+      start = monday.toISOString().slice(0, 10);
+    } else if (interval === 'month') {
+      start = `${day.slice(0, 7)}-01`;
+    }
+    groups.set(start, (groups.get(start) ?? 0n) + creditUnits(credits));
+  }
+  return Array.from(groups, ([start, units]) => ({ start, units }));
 }
