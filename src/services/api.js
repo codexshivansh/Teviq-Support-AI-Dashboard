@@ -380,7 +380,9 @@ export const api = {
   revokeWorkspaceInvitation(brandId, invitationId) {
     return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
   },
-  subscriptionPlans({ signal } = {}) { return request('/api/subscriptions/plans', { requiresAuth: true, signal, cache: "no-store" }); },
+  subscriptionPlans(brandId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plans`, { requiresAuth: true, signal, cache: "no-store" });
+  },
   subscriptionStatus(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal, cache: "no-store" }); },
   workspaceRetention(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/retention`, { requiresAuth: true, signal, cache: 'no-store' }); },
   checkBillingOwnerAccess(brandId, signal) {
@@ -454,7 +456,11 @@ export const api = {
   startSubscriptionRenewal(brandId, consentVersion, targetPlanId, expectedPaidUntil) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion, targetPlanId, expectedPaidUntil }) }); },
   refreshSubscriptionRenewal(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/refresh`, { requiresAuth: true, method: 'POST' }); },
   planAccess(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/access`, { requiresAuth: true }); },
-  startSubscription(brandId, planId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion }) }); },
+  startSubscription(brandId, planId, consentVersion, expectedTrialCredits) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, {
+      requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion, expectedTrialCredits })
+    });
+  },
   subscriptionAction(brandId, action, body) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/${action}`, { requiresAuth: true, method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}) }); },
   adminBillingIssues(signal) { return request('/api/admin/billing/issues', { requiresAuth: true, cache: 'no-store', signal }); },
   adminUpgradeReviews(signal) { return request('/api/admin/billing/upgrade-reviews', { requiresAuth: true, cache: 'no-store', signal }); },

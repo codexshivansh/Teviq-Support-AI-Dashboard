@@ -200,19 +200,28 @@ function TrialBilling({ brandId }) {
 
   useEffect(() => {
     const request = startWorkspaceAccessCheck(() => setCatalogLoad('failed'), 20000);
-    api.subscriptionPlans({ signal: request.signal }).then(catalog => {
+    api.subscriptionPlans(brandId, { signal: request.signal }).then(catalog => {
       if (request.signal.aborted) return;
+      if (catalog?.checkoutAvailability === 'unavailable') {
+        setPlans([]);
+        choosePlan('');
+        setConsentVersion(null);
+        setConsent(false);
+        setCatalogLoad('unavailable');
+        return;
+      }
       if (!Array.isArray(catalog?.plans) || !catalog.plans.length || !catalog.consentVersion) {
         setCatalogLoad('failed');
         return;
       }
       setPlans(catalog.plans);
-      choosePlan(catalog.plans.find(plan => plan.name.toLowerCase() === selected)?.id || '');
+      choosePlan(catalog.plans.length === 1 ? catalog.plans[0].id
+        : catalog.plans.find(plan => plan.name.toLowerCase() === selected)?.id || '');
       setConsentVersion(catalog.consentVersion);
       setCatalogLoad('ready');
     }).catch(() => { if (!request.signal.aborted) setCatalogLoad('failed'); }).finally(request.finish);
     return () => request.abort();
-  }, [selected, catalogRevision]);
+  }, [brandId, selected, catalogRevision]);
 
   useEffect(() => {
     let active = true;
@@ -320,9 +329,11 @@ function TrialBilling({ brandId }) {
     setBusy(true);
     setMessage(action === 'cancel' ? 'Requesting cancellation…' : action === 'refresh' ? 'Checking billing status with Razorpay…' : 'Preparing your autopay setup…');
     try {
+      const expectedTrialCredits = subscription && subscription.planId === planId
+        ? subscription.trialCredits : plans.find(option => option.id === planId)?.trialCredits;
       const result = action === 'start'
-        ? await api.startSubscription(brandId, planId, consentVersion)
-        : await api.subscriptionAction(brandId, action, action === 'restart' ? { consentVersion, planId } : undefined);
+        ? await api.startSubscription(brandId, planId, consentVersion, expectedTrialCredits)
+        : await api.subscriptionAction(brandId, action, action === 'restart' ? { consentVersion, planId, expectedTrialCredits } : undefined);
       if (!scope.active) return;
       setSubscription(result.subscription);
       if (action === 'restart') setReviewRestart(false);
@@ -550,6 +561,7 @@ function TrialBilling({ brandId }) {
     (subscription.retryRequired || subscription.cancelled) && ['cancelled', 'expired'].includes(subscription.status);
   const plan = plans.find(item => item.id === (subscription?.planId || chosenPlan));
   const restartPlan = plans.find(item => item.id === chosenPlan);
+  const singleCreditOffer = plans.length === 1 && Number.isSafeInteger(plans[0].trialCredits);
   async function findRenewalRecovery() {
     setBusy(true);
     setRecoveryUrl('');
@@ -562,7 +574,9 @@ function TrialBilling({ brandId }) {
     finally { setBusy(false); }
   }
   function journeyTitle() {
-    if (!subscription) return statusReady ? 'Choose your trial plan' : 'Plans & payment';
+    if (!subscription) return statusReady && catalogReady
+      ? singleCreditOffer ? 'Start your 3-day trial' : 'Choose your trial plan'
+      : 'Plans & payment';
     if (subscription.reviewRequired) return 'Payment needs review';
     if (cancellationPending) return 'Confirming cancellation';
     if (subscription.retryRequired) return 'Authorization window closed';
@@ -606,6 +620,9 @@ function TrialBilling({ brandId }) {
         setCatalogRevision(value => value + 1);
       }}>Retry loading plans</button>
     </section>}
+    {catalogLoad === 'unavailable' && !subscription && <p role="status" className="rounded-2xl border border-line bg-panel p-5">
+      Trial checkout is currently unavailable for this workspace.
+    </p>}
     {trialBlocked && <section aria-label="Trial eligibility" className="space-y-3 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-5 text-sm">
       <p role="status">{eligibilityMessages[trialEligibility]}</p>
       <button type="button" disabled={busy} onClick={recheckTrialEligibility}
@@ -651,42 +668,60 @@ function TrialBilling({ brandId }) {
       {refundNeedsReview && !subscription.reviewRequired && <p role="status" className="mt-2 text-amber-700 dark:text-amber-300">
         Teviq is reviewing a refund. Contact support before switching plans or setting up a new AutoPay mandate.
       </p>}
-      {canRestart && !creditPlan && <div className="mt-4">
+      {canRestart && (!creditPlan || singleCreditOffer) && <div className="mt-4">
         {reviewRestart ? <div className="space-y-3">
           <h3 className="font-semibold">Review your new autopay</h3>
-          <label className="block">Monthly plan
+          {!singleCreditOffer && <label className="block">Monthly plan
             <select value={chosenPlan} disabled={busy} onChange={event => { choosePlan(event.target.value); setConsent(false); }} className="mt-1 block w-full rounded-xl border border-line bg-panel p-3 text-ink">
               {plans.map(item => <option key={item.id} value={item.id}>{item.name} · ₹{(item.amount_paise / 100).toLocaleString('en-IN')} / month</option>)}
             </select>
-          </label>
+          </label>}
+          {singleCreditOffer && restartPlan && <p>{restartPlan.trialCredits.toLocaleString('en-IN')} credits during the 3-day trial.</p>}
           {restartPlan && <p>Your first ₹{(restartPlan.amount_paise / 100).toLocaleString('en-IN')} monthly charge is scheduled 78 hours after setup (around {new Date(Date.now() + 78 * 3600000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST if started now).</p>}
           <label className="flex gap-2"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I agree to a fresh mandate. I will review the exact schedule and upfront amount in Razorpay and authorize within six hours for at least 72 hours of trial access.</label>
           <button type="button" disabled={busy || !restartPlan || !consent || !consentVersion} onClick={() => act('restart', chosenPlan)} className="rounded-xl bg-indigo-600 px-4 py-2 text-white disabled:opacity-50">Continue to Razorpay</button>
         </div> : <button type="button" disabled={busy} onClick={() => { choosePlan(subscription.planId); setConsent(false); setReviewRestart(true); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-white">Set up autopay again</button>}
       </div>}
       <div className="mt-5 flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={() => act('refresh')} className="rounded-xl border border-line px-4 py-2">Refresh status</button>{awaitingAuthorization && !trialBlocked ? <button type="button" disabled={busy || !consentVersion || subscription.reviewRequired} onClick={() => act('start', subscription.planId)} className="rounded-xl border border-line px-4 py-2">Continue authorization</button> : null}{!closed && !subscription.cancelRequested && <button type="button" disabled={busy} onClick={() => subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? setConfirmTrialCancel(true) : act('cancel')} className="rounded-xl border border-line px-4 py-2">{subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? 'Cancel trial' : 'Cancel autopay'}</button>}</div>
-    </div> : <>{!trialBlocked && statusReady && catalogReady && <fieldset className="grid gap-3 md:grid-cols-3" disabled={busy}>
+    </div> : <>{!trialBlocked && statusReady && catalogReady && (singleCreditOffer ? <section className="rounded-2xl border border-line bg-panel p-5" aria-labelledby="credit-trial-plan">
+      <h2 id="credit-trial-plan" className="font-semibold">{plan.name}</h2>
+      <p className="my-2"><strong className="text-2xl">₹{(plan.amount_paise / 100).toLocaleString('en-IN')}</strong> <span className="text-muted">/ month after trial</span></p>
+      <p className="text-sm leading-6 text-muted">Website, WhatsApp and Instagram included.</p>
+      <p className="text-sm leading-6 text-muted">{plan.trialCredits.toLocaleString('en-IN')} trial credits · {plan.monthlyCredits.toLocaleString('en-IN')} credits per paid cycle</p>
+    </section> : <fieldset className="grid gap-3 md:grid-cols-3" disabled={busy}>
       <legend className="mb-3 font-semibold">1. Select a monthly plan</legend>
       {plans.map(option => <label key={option.id} className={`cursor-pointer rounded-2xl border bg-panel p-5 ${chosenPlan === option.id ? 'border-indigo-500 ring-2 ring-indigo-500/30' : 'border-line'}`}>
         <span className="flex items-center justify-between font-semibold">{option.name}<input type="radio" name="trial-plan" checked={chosenPlan === option.id} onChange={() => { choosePlan(option.id); setConsent(false); }} /></span>
         <strong className="my-3 block text-2xl">₹{(option.amount_paise / 100).toLocaleString('en-IN')}</strong>
         <span className="text-sm text-muted">{option.features.map(feature => ({widget:'Website widget', whatsapp:'WhatsApp', instagram:'Instagram'}[feature] || feature)).join(' · ')}</span>
       </label>)}
-    </fieldset>}
-    {plan && !trialBlocked && statusReady && catalogReady && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
+    </fieldset>)}
+    {plan && !trialBlocked && statusReady && catalogReady && <>
+    <h2 className="font-semibold">{singleCreditOffer ? 'Review and authorize AutoPay' : `2. Review ${plan.name} and authorize`}</h2>
+    {singleCreditOffer ? <div className="space-y-4 rounded-2xl border border-line bg-panel p-5 text-sm leading-6">
+      <ul className="list-disc space-y-2 pl-5 text-muted">
+        <li>Authorize in Razorpay within 6 hours to start your 72-hour trial. If that window closes, set up AutoPay again.</li>
+        <li>Your first monthly charge is scheduled 78 hours after setup. Check any upfront authorization amount in Razorpay.</li>
+        <li>You can request cancellation before the first monthly charge. Razorpay must confirm it.</li>
+      </ul>
+      <label className="flex cursor-pointer items-start gap-3 border-t border-line pt-4 font-medium">
+        <input className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
+        I agree to the trial and ₹{(plan.amount_paise / 100).toLocaleString('en-IN')}/month AutoPay terms above.
+      </label>
+    </div> : <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>}
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
-    {subscription && !creditPlan && (expiredCheckoutAvailable || renewal?.immediateCharge || renewal?.scheduledDowngrade || activeDowngrade || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : 'Choose a paid plan' : scheduledDowngrade || activeDowngrade ? 'Schedule a lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
+    {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || renewal?.scheduledDowngrade || activeDowngrade || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : creditPlan ? 'Start paid access' : 'Choose a paid plan' : scheduledDowngrade || activeDowngrade ? 'Schedule a lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
       {immediateRenewal ? <>
         <p className="mt-2">{subscription.paidUntil ? 'Your paid access has ended.' : 'Your trial has ended.'} Your monthly cycle starts after Teviq verifies payment.</p>
-        <label className="mt-4 flex flex-wrap items-center gap-3">Monthly plan
+        {!creditPlan && <label className="mt-4 flex flex-wrap items-center gap-3">Monthly plan
           <select value={reactivationPlanId || ''} disabled={busy || Boolean(renewal)} onChange={event => {
             setTargetPlanId(event.target.value);
             setRenewalConsent(false);
           }} className="rounded-xl border border-line bg-panel px-3 py-2">
             {plans.map(option => <option key={option.id} value={option.id}>{option.name} · ₹{(option.amount_paise / 100).toLocaleString('en-IN')}</option>)}
           </select>
-        </label>
+        </label>}
         {reactivationAmount != null && <p className="mt-2 font-medium">₹{(reactivationAmount / 100).toLocaleString('en-IN')} / month</p>}
       </> : <>
         {downgradeOptions.length > 0 && <label className="mt-4 flex flex-wrap items-center gap-3">Plan for the next cycle
@@ -721,7 +756,7 @@ function TrialBilling({ brandId }) {
       {!awaitingScheduledPayment && !handoffPending && !renewal?.cancelRequested && (!activeDowngrade || scheduledDowngrade) && <label className="mt-4 flex gap-2"><input type="checkbox" checked={renewalConsentCurrent} onChange={event => setRenewalConsent(event.target.checked ? { brandId, version: activeRenewalConsentVersion, paidUntil: subscription?.paidUntil, planId: downgradePlanId } : false)} />{immediateRenewal ? 'I agree to pay for a new monthly cycle and authorize recurring payments for this plan.' : scheduledDowngrade ? activeDowngrade
         ? 'I agree to close the current AutoPay and authorize the selected lower plan for the next cycle. I will check any upfront amount in Razorpay.'
         : 'I agree to authorize recurring payments for the selected lower plan from the next cycle. I will check any upfront authorization amount in Razorpay.' : 'I agree to authorize a new 12-cycle mandate for the same monthly plan and will check its first charge date and any upfront amount.'}</label>}
-      <div className="mt-4 flex flex-wrap gap-3">{!awaitingScheduledPayment && !handoffPending && !renewal?.cancelRequested && (!activeDowngrade || scheduledDowngrade) && <button type="button" disabled={busy || !renewalConsentCurrent || !activeRenewalConsentVersion || (immediateRenewal && !reactivationPlan) || (scheduledDowngrade && !downgradePlan) || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay && !renewal?.activeDowngrade)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : activeDowngrade ? 'Replace AutoPay' : scheduledDowngrade ? 'Authorize lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button>}<button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
+      <div className="mt-4 flex flex-wrap gap-3">{!awaitingScheduledPayment && !handoffPending && !renewal?.cancelRequested && (!activeDowngrade || scheduledDowngrade) && <button type="button" disabled={busy || !renewalConsentCurrent || !activeRenewalConsentVersion || (immediateRenewal && !creditPlan && !reactivationPlan) || (scheduledDowngrade && !downgradePlan) || renewalAuthorizationClosed || renewal?.cancelRequested || renewalNeedsReview || (subscription.cancelRequested && !resumingAutoPay && !renewal?.activeDowngrade)} onClick={startRenewal} className="rounded-xl bg-slate-950 px-4 py-2 text-white disabled:opacity-50">{renewal?.providerSubscriptionId ? 'Continue authorization' : immediateRenewal ? 'Continue to payment' : activeDowngrade ? 'Replace AutoPay' : scheduledDowngrade ? 'Authorize lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up renewal mandate'}</button>}<button type="button" disabled={busy} onClick={refreshRenewal} className="rounded-xl border border-line px-4 py-2">Refresh renewal status</button>
         {renewal && (closed || renewal.activeDowngrade) && !renewal.cancelRequested && <button type="button" disabled={busy} onClick={() => act('cancel')} className="rounded-xl border border-line px-4 py-2">{renewal.activeDowngrade ? 'Cancel plan change' : 'Cancel new mandate'}</button>}
       </div>
     </div> : null}

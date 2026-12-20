@@ -44,6 +44,65 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("single-plan trial shows the consented credit allowance and waits for verified authorization", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.addInitScript(() => {
+    window.fixtureAuthorizations = [];
+    window.Razorpay = class {
+      constructor(options) { this.options = options; }
+      open() { window.fixtureAuthorizations.push(this.options.subscription_id); }
+      close() {}
+    };
+  });
+  const offer = { id: "credit-subscription-inr-v1", name: "Teviq", amount_paise: 99900,
+    features: ["widget", "whatsapp", "instagram"], monthlyCredits: 1000, trialCredits: 27 };
+  const posts = [];
+  let current = null;
+  const setup = Date.now();
+  await page.route("https://checkout.razorpay.com/**", route => route.abort());
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/fixture/plans") {
+      return route.fulfill({ json: { plans: [offer], consentVersion: starter.consentVersion } });
+    }
+    if (path === "/api/subscriptions/fixture") {
+      if (route.request().method() === "POST") {
+        posts.push(route.request().postDataJSON());
+        current = { id: "credit-fixture", planId: offer.id, trialCredits: 27, amount: 99900,
+          status: "created", providerSubscriptionId: "sub_CreditFixture", accessStartedAt: null,
+          authorizationDeadlineAt: new Date(setup + 6 * 3600000).toISOString(),
+          firstChargeAt: new Date(setup + 78 * 3600000).toISOString() };
+        return route.fulfill({ json: { subscription: current, keyId: "rzp_test_Fixture" } });
+      }
+      return route.fulfill({ json: { subscription: current, trialEligibility: "available" } });
+    }
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    if (path.endsWith("/credit-balance") || path.endsWith("/credit-usage")) return route.fulfill({ json: {} });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(url);
+  await page.getByRole("heading", { name: "Start your 3-day trial" }).waitFor();
+  await page.getByText("27 trial credits · 1,000 credits per paid cycle").waitFor();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  const authorize = page.getByRole("button", { name: "Continue to Razorpay", exact: true });
+  assert.equal(await authorize.isDisabled(), true);
+  assert.equal(await page.locator("body").evaluate(body => body.scrollWidth <= window.innerWidth), true);
+  if (process.env.CREDIT_TRIAL_SCREENSHOT) await page.screenshot({ path: process.env.CREDIT_TRIAL_SCREENSHOT });
+  await page.getByRole("checkbox", { name: /I agree to the trial and ₹999\/month AutoPay terms/ }).check();
+  await authorize.click();
+  await page.getByText("Complete authorization in Razorpay. Teviq is checking for confirmation.").waitFor();
+  assert.deepEqual(posts, [{ planId: offer.id, consentVersion: starter.consentVersion, expectedTrialCredits: 27 }]);
+  assert.deepEqual(await page.evaluate(() => window.fixtureAuthorizations), ["sub_CreditFixture"]);
+  assert.equal(await page.getByRole("heading", { name: "Your trial has started" }).count(), 0);
+  current = { ...current, status: "authenticated", accessStartedAt: new Date(setup).toISOString(),
+    trialAccessEndsAt: new Date(setup + 72 * 3600000).toISOString() };
+  await page.clock.runFor(6000);
+  await page.getByRole("heading", { name: "Your trial has started" }).waitFor();
+});
+
 for (const hasPaidAccess of [false, true]) {
   test(`cancellation recovers a saved request after provider failure during ${hasPaidAccess ? "paid access" : "trial"}`, { timeout: 20000 }, async t => {
     const { page, url } = await openFixture(t);
@@ -73,7 +132,7 @@ for (const hasPaidAccess of [false, true]) {
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-      if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+      if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: starter });
       if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: current } });
       if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
       if (path.endsWith("/renewal")) {
@@ -155,7 +214,7 @@ test("a stalled status read and a failed catalog recover without opening trial c
       return route.abort();
     }
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-    if (path === "/api/subscriptions/plans") {
+    if (path === "/api/subscriptions/fixture/plans") {
       catalogReads++;
       if (catalogReads === 1) return route.fulfill({ status: 503 });
       return route.fulfill({ json: starter });
@@ -182,7 +241,7 @@ test("a stalled status read and a failed catalog recover without opening trial c
     const checkout = page.getByRole("button", { name: "Continue to Razorpay", exact: true });
     await status.waitFor();
     await page.getByText("Could not load the current plans.", { exact: true }).waitFor();
-    const catalogRecovered = page.waitForResponse(response => response.url().endsWith("/api/subscriptions/plans") && response.ok());
+    const catalogRecovered = page.waitForResponse(response => response.url().endsWith("/api/subscriptions/fixture/plans") && response.ok());
     await page.getByRole("button", { name: "Retry loading plans", exact: true }).click();
     await catalogRecovered;
     await page.getByText("Could not load the current plans.", { exact: true }).waitFor({ state: "detached" });
@@ -226,7 +285,7 @@ test("a changed downgrade date requires fresh consent before Razorpay opens", { 
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-    if (path === "/api/subscriptions/plans") {
+    if (path === "/api/subscriptions/fixture/plans") {
       return route.fulfill({ json: { ...starter, plans: [{ ...plan, currency: "INR" }, standard] } });
     }
     if (path === "/api/subscriptions/fixture") {
@@ -303,7 +362,7 @@ test("owner billing keeps wallet and invoice details hidden until access is veri
     if (path === "/api/subscriptions/fixture" || path === "/api/subscriptions/fixture/refresh") {
       return route.fulfill({ json: { subscription } });
     }
-    if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+    if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: starter });
     if (path === "/api/subscriptions/fixture/payments") {
       if (paymentStatus !== 200) return route.fulfill({ status: paymentStatus, json: { error: "workspace_access_denied" } });
       return route.fulfill({ json: {
@@ -405,7 +464,7 @@ test("billing access refresh preserves an open checkout until access actually en
       }
       return route.fulfill({ json: { subscription } });
     }
-    if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+    if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: starter });
     if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
     return route.fulfill({ status: 404 });
   });
@@ -465,7 +524,7 @@ for (const revokeWhile of ["open", "creating the renewal", "loading checkout"]) 
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
-      if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+      if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: starter });
       if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription } });
       if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
       if (path.endsWith("/renewal/refresh")) {
@@ -566,7 +625,7 @@ for (const operation of ["manual recharge", "upgrade AutoPay"]) {
     await page.route("**/api/**", route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
-      if (path === "/api/subscriptions/plans") return route.fulfill({ json: { ...starter, plans: [plan, standard] } });
+      if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: { ...starter, plans: [plan, standard] } });
       if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription } });
       if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
       if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
@@ -640,7 +699,7 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
     const requestUrl = new URL(route.request().url());
     const path = requestUrl.pathname;
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-    if (path === "/api/subscriptions/plans") return route.fulfill({ json: { plans: [singlePlan], consentVersion: "fixture" } });
+    if (path === "/api/subscriptions/fixture/plans") return route.fulfill({ json: { plans: [singlePlan], consentVersion: "fixture" } });
     if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: {
       id: "fixture", planId: singlePlan.id, amount: 99900, status: "active", paidUntil: until,
       accessStartedAt: startAt, cancelled: false, cancelRequested: false
