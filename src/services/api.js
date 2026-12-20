@@ -107,6 +107,9 @@ export const api = {
       method: "PATCH", requiresAuth: true, signal, body: JSON.stringify(values)
     });
   },
+  platformSubscriptionPortfolio(signal) {
+    return request("/api/platform-team/subscription-portfolio", { requiresAuth: true, cache: "no-store", signal });
+  },
   platformSubscriptionFinance(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/subscription-finance`, {
       requiresAuth: true, signal

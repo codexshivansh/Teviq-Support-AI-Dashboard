@@ -517,6 +517,74 @@ function formatLedgerPaise(paise) {
   return rupees.format(`${negative ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`);
 }
 
+function SubscriptionPortfolio() {
+  const [open, setOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [state, setState] = useState({});
+
+  useEffect(() => {
+    if (!open) return;
+    let check;
+    let refresh;
+    function load() {
+      setState({ loading: true });
+      check = startWorkspaceAccessCheck(() => setState({ error: "Subscription finance access could not be verified." }));
+      const current = check;
+      api.platformSubscriptionPortfolio(current.signal).then(summary => {
+        if (current.signal.aborted) return;
+        const expiry = summary.scopeExpiresAt ? Date.parse(summary.scopeExpiresAt) - Date.now() : 30000;
+        if (expiry <= 0) {
+          setState({ error: "Finance access expired. Refresh to check for active grants." });
+          return;
+        }
+        setState({ summary });
+        refresh = window.setTimeout(load, Math.min(30000, expiry));
+      }).catch(error => {
+        if (!current.signal.aborted) setState({ error: errorText(error) });
+      }).finally(current.finish);
+    }
+    load();
+    return () => {
+      check?.abort();
+      window.clearTimeout(refresh);
+    };
+  }, [open, revision]);
+
+  const { summary, error } = state;
+  return <section aria-label="Subscription finance"><Card className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold text-ink">Subscription finance</h2>
+      <Button variant="secondary" aria-expanded={open} onClick={() => {
+        setState({});
+        setOpen(value => !value);
+      }}>{open ? "Hide finance summary" : "View finance summary"}</Button>
+    </div>
+    {open && <>
+      {!summary && !error && <p role="status" className="text-sm text-muted">Checking finance access…</p>}
+      {error && <p role="alert" className="text-sm text-muted">{error}</p>}
+      {summary?.scopedWorkspaces === 0 && <p className="text-sm text-muted">No finance-enabled workspace grants are active.</p>}
+      {summary?.scopedWorkspaces > 0 && <>
+        <p className="text-sm text-muted">{summary.scopedWorkspaces} authorized workspaces · {summary.renewableWorkspaces} with renewable paid subscriptions · {summary.paidWorkspaces - summary.renewableWorkspaces} paid outside the run rate</p>
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div><dt>Monthly recurring revenue (MRR)</dt><dd className="break-words font-semibold text-ink">{formatLedgerPaise(summary.mrrPaise)}</dd></div>
+          <div><dt>Annual recurring revenue (ARR)</dt><dd className="break-words font-semibold text-ink">{formatLedgerPaise(summary.arrPaise)}</dd></div>
+        </dl>
+        <p className="text-xs text-muted">Run rate uses recorded INR contract amounts with a verified paid period and a renewable mandate. ARR is 12× MRR.</p>
+        <h3 className="text-sm font-semibold text-ink">Posted subscriptions · Last 30 days</h3>
+        <dl className="grid gap-3 text-sm sm:grid-cols-3">
+          {Object.entries(subscriptionLedger.postings).map(([key, label]) => <div key={key}>
+            <dt>{label}</dt><dd className="break-words font-semibold text-ink">{formatLedgerPaise(summary[key])}</dd>
+          </div>)}
+        </dl>
+      </>}
+      {(summary || error) && <Button variant="secondary" onClick={() => {
+        setState({ loading: true });
+        setRevision(value => value + 1);
+      }}>Refresh finance summary</Button>}
+    </>}
+  </Card></section>;
+}
+
 const subscriptionLedger = {
   name: "subscription ledger",
   heading: "Subscription ledger",
@@ -1036,6 +1104,8 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
       {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
       {!loading && !profile && <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Check access again</Button>}
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
+
+      {["platform_owner", "cofounder_admin"].includes(profile?.role) && <SubscriptionPortfolio />}
 
       {profile && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Assigned workspaces</h2>
