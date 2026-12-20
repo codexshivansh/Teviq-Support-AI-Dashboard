@@ -97,6 +97,13 @@ const auditActions = {
   "workspace.setup.read": "Workspace setup status viewed",
   "workspace.financial_summary.read": "Workspace subscription ledger viewed",
   "workspace.wallet_ledger.read": "Workspace prepaid wallet ledger viewed",
+  "workspace.wallet_refund_permission.granted": "Wallet refund permission granted",
+  "workspace.wallet_refund_permission.revoked": "Wallet refund permission revoked",
+  "workspace.wallet_refund_permission.retired": "Wallet refund permission ended after a role or status change",
+  "workspace.wallet_refund.evidence_read": "Wallet refund evidence viewed",
+  "workspace.wallet_refund.review_held": "Wallet refund held for review",
+  "workspace.wallet_refund.evidence_recorded": "Verified wallet refund evidence recorded",
+  "workspace.wallet_refund.credit_reversed": "Wallet credit reversed",
   "workspace.funded_usage_review.read": "Workspace funded usage review viewed",
   "workspace.assistant_settings.read": "Workspace assistant settings viewed",
   "workspace.assistant_settings.updated": "Workspace assistant settings updated",
@@ -167,10 +174,11 @@ function PlatformAudit() {
               {new Date(event.occurredAt).toLocaleString()}
             </time>
           </div>
-          <p className="break-all text-sm text-muted">By {event.actorId}</p>
+          {event.actorId && <p className="break-all text-sm text-muted">By {event.actorId}</p>}
           {event.brandId && <p className="break-all text-sm text-muted">Workspace {event.brandId}</p>}
           {event.permission && <p className="text-sm text-muted">{workspacePermissionLabels[event.permission] || "Workspace permission"}</p>}
           {event.invitationId && <p className="break-all text-sm text-muted">Invitation {event.invitationId}</p>}
+          {event.rechargeId && <p className="break-all text-sm text-muted">Wallet recharge {event.rechargeId}</p>}
           {event.transferId && <dl className="space-y-1 break-all text-sm text-muted">
             <div><dt className="inline font-medium">Outgoing owner</dt> <dd className="inline">{event.fromUserId}</dd></div>
             <div><dt className="inline font-medium">Nominee</dt> <dd className="inline">{event.toUserId}</dd></div>
