@@ -698,6 +698,9 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   let captured = false;
   let realCheckoutRequests = 0;
   let spendingRequests = 0;
+  let notificationReads = 0;
+  const notificationWrites = [];
+  let notificationPreferences = { usage:true, payments:true };
   let legacyPaymentReads = 0;
   const historyRequests = [];
   const invoiceRequests = [];
@@ -777,6 +780,17 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
         daily_cap_subpaise: body.dailyCapSubpaise, cycle_cap_subpaise: body.cycleCapSubpaise,
         business_timezone: body.businessTimezone
       } } });
+    }
+    if (path.endsWith("/credit-notifications")) {
+      if (route.request().method() === "PUT") {
+        notificationPreferences = route.request().postDataJSON();
+        notificationWrites.push(notificationPreferences);
+      } else {
+        notificationReads++;
+      }
+      const alerts = [{ id:"credit-threshold",kind:"credit_included_usage",threshold:75,at:startAt }];
+      if (captured) alerts.unshift({ id:"recharge-confirmation",kind:"credit_recharge_paid",threshold:null,at:startAt });
+      return route.fulfill({ json:{ notifications:{ ...notificationPreferences, events:alerts } } });
     }
     if (path.endsWith("/credit-spending")) {
       if (++spendingRequests === 1) {
@@ -886,6 +900,19 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   assert.deepEqual(capWrites, [expectedCaps, expectedCaps]);
   assert.equal(await saveLimits.isDisabled(), true);
 
+  assert.equal(notificationReads,0);
+  await panel.getByText("Credit notifications", { exact:true }).click();
+  const usageAlerts = panel.getByRole("checkbox", { name:"Usage and spending alerts", exact:true });
+  const paymentAlerts = panel.getByRole("checkbox", { name:"Recharge confirmations", exact:true });
+  await usageAlerts.waitFor();
+  await panel.getByText("75% of included credits used", { exact:true }).waitFor();
+  assert.equal(await usageAlerts.isChecked(),true);
+  assert.equal(await paymentAlerts.isChecked(),true);
+  await usageAlerts.uncheck();
+  await panel.getByRole("button", { name:"Save notification preferences", exact:true }).click();
+  await panel.getByRole("status").getByText("Notification preferences saved.").waitFor();
+  assert.deepEqual(notificationWrites, [{ usage:false,payments:true }]);
+
   await panel.getByRole("button", { name: "Choose credits" }).click();
   await panel.getByRole("button", { name: "500 · ₹117.41", exact: true }).click();
   await panel.getByRole("button", { name: "Review total" }).click();
@@ -895,6 +922,9 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   await panel.getByText("1,250.501", { exact: true }).waitFor();
   await history.getByText("500-credit recharge", { exact: true }).waitFor();
   await history.getByText("₹99.50 subtotal · ₹17.91 tax", { exact:true }).waitFor();
+  await panel.getByText("Manual recharge verified", { exact:true }).waitFor();
+  assert.equal(await usageAlerts.isChecked(),false);
+  assert.equal(await paymentAlerts.isChecked(),true);
   await spending.getByRole("row", { name: "Total ₹1,116.41 ₹25" }).waitFor();
   assert.equal(spendingRequests, 3);
   assert.equal(await daily.inputValue(), "0");

@@ -410,6 +410,16 @@ export const api = {
       requiresAuth: true, signal, cache: 'no-store'
     });
   },
+  creditNotifications(brandId, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-notifications`, {
+      requiresAuth: true, signal, cache: 'no-store'
+    });
+  },
+  updateCreditNotifications(brandId, preferences, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-notifications`, {
+      requiresAuth: true, signal, cache: 'no-store', method: 'PUT', body: JSON.stringify(preferences)
+    });
+  },
   creditOffer() { return request('/api/billing/credit-offer', { requiresAuth: true }); },
   creditRechargeQuote(credits) {
     return request(`/api/billing/credit-offer/recharge-quote?credits=${encodeURIComponent(credits)}`, { requiresAuth: true });

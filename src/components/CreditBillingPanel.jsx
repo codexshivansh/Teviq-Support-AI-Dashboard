@@ -5,6 +5,7 @@ import { CreditRecharge } from './CreditRecharge';
 import { CreditCycleSpending } from './CreditCycleSpending';
 import { CreditBillingHistory } from './CreditBillingHistory';
 import { CreditSpendingLimits } from './CreditSpendingLimits';
+import { CreditNotifications } from './CreditNotifications';
 
 const button = 'rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const channels = [['website', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']];
@@ -151,6 +152,7 @@ export function CreditBillingPanel({ brandId, paidThrough }) {
         </details> : <p className="mt-3 text-sm text-muted">No settled usage in this period.</p>}
       </>}
     </section>
+    <CreditNotifications brandId={brandId} revision={revision} paidThrough={paidThrough} />
     <CreditBillingHistory brandId={brandId} revision={revision} paidThrough={paidThrough} />
   </section>;
 }
