@@ -148,6 +148,9 @@ test('billing review clears hidden data and checks Platform access before loadin
         ? route.fulfill({ headers:operatorHeaders, json:{ role:'platform_owner' } })
         : route.fulfill({ headers:operatorHeaders, status:403, json:{ error:'platform_access_denied' } });
     }
+    if (path.endsWith('/platform-team/groq-billing-evidence')) {
+      return route.fulfill({ headers:operatorHeaders, json:{ totalInvoices:0, currencies:[], invoices:[] } });
+    }
     if (path.endsWith('/admin/billing/issues')) {
       billingReads++;
       return route.fulfill({ headers:operatorHeaders, json:{ scanned:capture, issues:[] } });
