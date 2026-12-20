@@ -683,7 +683,7 @@ for (const operation of ["manual recharge", "upgrade AutoPay"]) {
   });
 }
 
-test("single-plan mobile billing displays exact credits, filters usage and verifies a quoted recharge", { timeout: 20000 }, async t => {
+test("single-plan mobile billing displays usage and cycle spending and verifies a quoted recharge", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(() => {
@@ -697,6 +697,8 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
   });
   let captured = false;
   let realCheckoutRequests = 0;
+  let spendingRequests = 0;
+  const firstSpendingResponse = Promise.withResolvers();
   const usageRanges = [];
   const checkoutPosts = [];
   const until = new Date(Date.now() + 86400000).toISOString();
@@ -712,7 +714,7 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
     realCheckoutRequests++;
     return route.abort();
   });
-  await page.route("**/api/**", route => {
+  await page.route("**/api/**", async route => {
     const requestUrl = new URL(route.request().url());
     const path = requestUrl.pathname;
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
@@ -730,6 +732,17 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
       manualRechargeAvailable: true,
       billingHistory: captured ? [{ occurred_at: startAt, kind: "recharge", credits: "500", amount_paise: "11741", status: "paid" }] : []
     } } });
+    if (path.endsWith("/credit-spending")) {
+      if (++spendingRequests === 1) {
+        await firstSpendingResponse.promise;
+        return route.fulfill({ status: 503 });
+      }
+      return route.fulfill({ json: { spending: { period: {
+        mode: "paid", startsAt: startAt, endsAt: until, currency: "INR",
+        payments: { total: captured ? "111641" : "99900", subscription: "99900", manualRecharge: captured ? "11741" : "0", autoRecharge: "0" },
+        refunds: { total: "2500", subscription: "500", manualRecharge: "2000", autoRecharge: "0", uncreditedRecharge: "2000" }
+      } } } });
+    }
     if (path.endsWith("/credit-usage")) {
       usageRanges.push(requestUrl.searchParams.get("from"));
       const filtered = usageRanges.length === 2;
@@ -761,6 +774,13 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
 
   await page.goto(url);
   const panel = page.getByRole("region", { name: "AI credit balance", exact: true });
+  const spending = panel.getByRole("region", { name: "Billing cycle spending", exact: true });
+  await spending.getByRole("status").getByText("Loading billing cycle spending…").waitFor();
+  firstSpendingResponse.resolve();
+  await spending.getByRole("alert").getByText("Could not load billing cycle spending.").waitFor();
+  await spending.getByRole("button", { name: "Retry spending summary" }).click();
+  await spending.getByRole("row", { name: "Total ₹999 ₹25" }).waitFor();
+  await spending.getByText("Includes ₹20 refunded before credits were added.").waitFor();
   await panel.getByText("750.501", { exact: true }).waitFor();
   await panel.getByText("About 75–150 conversations", { exact: false }).waitFor();
   assert.equal(await panel.getByRole("progressbar").getAttribute("value"), "25.04");
@@ -789,6 +809,8 @@ test("single-plan mobile billing displays exact credits, filters usage and verif
   await panel.getByRole("button", { name: "Continue to Razorpay test checkout" }).click();
   await panel.getByText("1,250.501", { exact: true }).waitFor();
   await panel.getByText("500-credit recharge", { exact: true }).waitFor();
+  await spending.getByRole("row", { name: "Total ₹1,116.41 ₹25" }).waitFor();
+  assert.equal(spendingRequests, 3);
   assert.deepEqual(checkoutPosts, [{
     credits: 500, expectedPriceVersion: quote.priceVersion, expectedTotalPaise: 11741, expectedTaxBps: 1800
   }]);
