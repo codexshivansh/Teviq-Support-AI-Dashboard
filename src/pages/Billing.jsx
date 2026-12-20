@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
 import { billingTestAvailable } from '../lib/billingTest';
@@ -168,10 +168,18 @@ function TrialBilling({ brandId }) {
   const statusReady = statusLoad === 'ready';
   const catalogReady = catalogLoad === 'ready';
   const checkoutLifecycle = useCheckoutLifecycle(brandId);
+  const initialRenewalRead = useRef(null);
 
   const handlePaymentHistoryError = useCallback(error => {
     if ([401, 403, 409].includes(error.status)) setPayments([]);
     setPaymentHistoryError(true);
+  }, []);
+  const applyRenewalStatus = useCallback(status => {
+    setRenewal(status.renewal);
+    setRenewalConsentVersion(status.consentVersion || '');
+    setReactivationConsentVersion(status.reactivationConsentVersion || '');
+    setDowngradeConsentVersion(status.downgradeConsentVersion || '');
+    setActiveDowngradeConsentVersion(status.activeDowngradeConsentVersion || '');
   }, []);
 
   useEffect(() => {
@@ -207,19 +215,19 @@ function TrialBilling({ brandId }) {
 
   useEffect(() => {
     let active = true;
+    const request = new AbortController();
+    initialRenewalRead.current = request;
     api.subscriptionPayments(brandId).then(history => {
       if (active) setPayments(history.payments || []);
     }).catch(error => { if (active) handlePaymentHistoryError(error); });
-    api.subscriptionRenewalStatus(brandId).then(status => {
-      if (!active) return;
-      setRenewal(status.renewal);
-      setRenewalConsentVersion(status.consentVersion || '');
-      setReactivationConsentVersion(status.reactivationConsentVersion || '');
-      setDowngradeConsentVersion(status.downgradeConsentVersion || '');
-      setActiveDowngradeConsentVersion(status.activeDowngradeConsentVersion || '');
+    api.subscriptionRenewalStatus(brandId, { signal: request.signal }).then(status => {
+      if (!request.signal.aborted) applyRenewalStatus(status);
     }).catch(() => {});
-    return () => { active = false; };
-  }, [brandId, handlePaymentHistoryError]);
+    return () => {
+      active = false;
+      request.abort();
+    };
+  }, [brandId, handlePaymentHistoryError, applyRenewalStatus]);
 
   async function openAuthorization(scope, current, keyId) {
     setMessage('Opening Razorpay checkout…');
@@ -282,6 +290,25 @@ function TrialBilling({ brandId }) {
     }
   }
 
+  async function refreshCancellationDetails(scope, current) {
+    initialRenewalRead.current?.abort();
+    const message = current?.cancelled ? 'This mandate’s cancellation is confirmed.'
+      : current?.cancelRequested ? 'Cancellation requested. Refresh status to check for Razorpay confirmation.'
+      : 'Cancellation could not be confirmed. Refresh billing status before trying again.';
+    setRenewalConsent(false);
+    setMessage(message);
+    try {
+      const status = await api.subscriptionRenewalStatus(brandId, { signal: AbortSignal.timeout(10000) });
+      if (!scope.active) return;
+      applyRenewalStatus(status);
+      if (renewal?.scheduledDowngrade && !status.renewal) setNextRenewalPlanId('');
+      if (status.renewal?.cancelRequested) setMessage('Cancellation of the new mandate is still pending with Razorpay.');
+      else if (current?.cancelled && status.renewal) setMessage(message + ' Review the separate renewal mandate below.');
+    } catch {
+      if (scope.active) setMessage(message + ' Renewal details could not be refreshed.');
+    }
+  }
+
   async function act(action, planId) {
     const scope = checkoutLifecycle.current;
     setRecoveryUrl('');
@@ -290,54 +317,63 @@ function TrialBilling({ brandId }) {
       setConsent(false);
     }
     setBusy(true);
-    setMessage(action === 'cancel' ? 'Requesting cancellation…' : action === 'refresh' ? 'Checking your authorization with Razorpay…' : 'Preparing your autopay setup…');
+    setMessage(action === 'cancel' ? 'Requesting cancellation…' : action === 'refresh' ? 'Checking billing status with Razorpay…' : 'Preparing your autopay setup…');
     try {
       const result = action === 'start'
         ? await api.startSubscription(brandId, planId, consentVersion)
         : await api.subscriptionAction(brandId, action, action === 'restart' ? { consentVersion, planId } : undefined);
       if (!scope.active) return;
       setSubscription(result.subscription);
+      if (action === 'restart') setReviewRestart(false);
       if (action === 'refresh') {
         try {
-          const history = await api.subscriptionPayments(brandId);
+          const history = await api.subscriptionPayments(brandId, { signal: AbortSignal.timeout(10000) });
+          if (!scope.active) return;
           setPayments(history.payments || []);
           setPaymentHistoryError(false);
         } catch (error) {
-          handlePaymentHistoryError(error);
+          if (scope.active) handlePaymentHistoryError(error);
         }
       }
+      if (!scope.active) return;
       if (['start', 'restart'].includes(action) && result.subscription?.providerSubscriptionId) {
         await openAuthorization(scope, result.subscription, result.keyId);
-      } else if (action === 'cancel') {
-        const cancellationMessage = result.subscription?.cancelled
-          ? 'Cancellation confirmed. No future subscription charge is scheduled.'
-          : 'Cancellation pending. Refresh status until the provider confirms it.';
-        setMessage(cancellationMessage);
-        try {
-          const renewalStatus = await api.subscriptionRenewalStatus(brandId);
-          setRenewal(renewalStatus.renewal);
-          setRenewalConsent(false);
-          if (renewal?.scheduledDowngrade && !renewalStatus.renewal) setNextRenewalPlanId('');
-          if (renewalStatus.renewal?.cancelRequested) setMessage('New mandate cancellation is pending provider confirmation.');
-          setDowngradeConsentVersion(renewalStatus.downgradeConsentVersion || '');
-          setActiveDowngradeConsentVersion(renewalStatus.activeDowngradeConsentVersion || '');
-          setRenewalConsentVersion(renewalStatus.consentVersion || '');
-          setReactivationConsentVersion(renewalStatus.reactivationConsentVersion || '');
-        } catch {
-          setMessage(cancellationMessage + ' Renewal details could not be refreshed.');
-        }
+      } else if (action === 'cancel' || (action === 'refresh' &&
+        (result.subscription?.cancelRequested || result.subscription?.cancelled || renewal?.cancelRequested))) {
+        await refreshCancellationDetails(scope, result.subscription);
       } else {
         setMessage(refreshedSubscriptionMessage(result.subscription));
       }
     } catch (error) {
+      if (!scope.active) return;
+      if ((action === 'cancel' || action === 'refresh') && (!error.status || error.status >= 500)) {
+        try {
+          const status = await api.subscriptionStatus(brandId, { signal: AbortSignal.timeout(10000) });
+          if (!scope.active) return;
+          if (status?.subscription?.cancelRequested || status?.subscription?.cancelled) {
+            setSubscription(status.subscription);
+            setTrialEligibility(status.trialEligibility);
+            await refreshCancellationDetails(scope, status.subscription);
+            return;
+          }
+        } catch { /* Keep the last verified status visible until the next check. */ }
+        if (!scope.active) return;
+        if (action === 'cancel') {
+          setMessage('Cancellation could not be confirmed. Refresh billing status before trying again.');
+          return;
+        }
+      }
+      if (!scope.active) return;
       const nextEligibility = eligibilityErrors[error.data?.error];
       if (nextEligibility) {
         setTrialEligibility(nextEligibility);
         setMessage('');
       } else setMessage(error.message);
     } finally {
-      setOpeningPlan(null);
-      setBusy(false);
+      if (scope.active) {
+        setOpeningPlan(null);
+        setBusy(false);
+      }
     }
   }
 
@@ -450,8 +486,11 @@ function TrialBilling({ brandId }) {
   const authorizationDeadline = subscription?.authorizationDeadlineAt ? new Date(subscription.authorizationDeadlineAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const trialStarted = subscription?.accessStartedAt ? new Date(subscription.accessStartedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const isPaidPeriod = Boolean(subscription?.paidUntil && Date.parse(subscription.paidUntil) > Date.now());
+  const closed = subscription?.cancelled || ['cancelled', 'expired', 'completed'].includes(subscription?.status);
+  const cancellationPending = subscription?.cancelRequested && !subscription.cancelled;
+  const trialInterrupted = Boolean(trialStarted && !subscription.paidUntil && (subscription.cancelRequested || closed));
   const activeUnpaidTrial = Boolean(trialStarted && !subscription.paidUntil &&
-    !subscription.cancelRequested && !subscription.cancelled && Date.parse(trialEndAt) > Date.now());
+    !trialInterrupted && Date.parse(trialEndAt) > Date.now());
   const resumingAutoPay = subscription?.status === 'cancelled' && subscription.cancelled;
   const usedTrialCheckout = Boolean(subscription?.accessStartedAt && !subscription.paidUntil &&
     (resumingAutoPay || Date.parse(subscription.trialAccessEndsAt) <= Date.now()));
@@ -500,7 +539,6 @@ function TrialBilling({ brandId }) {
     quote.currentAccessEndsAt === subscription?.paidUntil &&
     !renewalNeedsReview && !subscription?.cancelRequested && !subscription?.cancelled
     ? quote : null;
-  const closed = subscription?.cancelled || ['cancelled', 'expired', 'completed'].includes(subscription?.status);
   const awaitingAuthorization = subscription && !closed && !subscription.accessStartedAt &&
     !subscription.cancelRequested && !subscription.retryRequired && !subscription.reviewRequired &&
     (!authorizationDeadline || Date.now() < Date.parse(subscription.authorizationDeadlineAt)) &&
@@ -524,10 +562,10 @@ function TrialBilling({ brandId }) {
   function journeyTitle() {
     if (!subscription) return statusReady ? 'Choose your trial plan' : 'Plans & payment';
     if (subscription.reviewRequired) return 'Payment needs review';
+    if (cancellationPending) return 'Confirming cancellation';
     if (subscription.retryRequired) return 'Authorization window closed';
     if (downgradePaymentFailed && expiredPaidCheckout) return 'Renewal needs attention';
     if (subscription.cancelled || subscription.status === 'cancelled') return 'Autopay cancelled';
-    if (subscription.cancelRequested) return 'Confirming cancellation';
     if (closed) return 'Autopay ' + subscription.status;
     if (isPaidPeriod) return 'Paid access confirmed';
     if (renewalPastDue) return subscription.status === 'halted' ? 'Renewal needs attention' : 'Renewal payment pending';
@@ -587,13 +625,16 @@ function TrialBilling({ brandId }) {
       <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
       <p className="mt-1 text-muted">₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</p>
       <div className="my-5 border-y border-line py-4 space-y-2">
-        {closed && <p>This mandate has ended. No further charges are scheduled on it.</p>}
-        {subscription.cancelRequested && !closed && <p>Razorpay is processing your request. Refresh to check for confirmation.</p>}
+        {closed && !cancellationPending && <p>This mandate has ended. No further charges are scheduled on it.</p>}
+        {cancellationPending && <p>{closed
+          ? 'The provider has closed this mandate. Teviq is still verifying its payment history.'
+          : 'Razorpay has yet to confirm cancellation. A scheduled charge can still go through.'}</p>}
         {awaitingAuthorization && <p>Continue to Razorpay by <strong>{authorizationDeadline} IST</strong> to authorize autopay.</p>}
         {closed && !trialStarted && !paidUntil && <p>Trial access did not start.</p>}
-        {trialStarted && <p>Trial period · {trialStarted} – {end} IST</p>}
-        {!paidUntil && firstCharge && <p>First monthly charge · {firstCharge} IST</p>}
-        {paidUntil && <p>Verified paid access until {paidUntil} IST</p>}
+        {trialInterrupted ? <p>Trial access has ended.</p> : trialStarted && <p>Trial period · {trialStarted} – {end} IST</p>}
+        {!paidUntil && firstCharge && !closed && <p>{cancellationPending || Date.parse(firstChargeAt) <= Date.now()
+          ? 'Original first charge date' : 'First monthly charge'} · {firstCharge} IST</p>}
+        {paidUntil && !renewalPastDue && <p>{isPaidPeriod ? 'Verified paid access until' : 'Last verified paid period ended'} {paidUntil} IST</p>}
         {!closed && !trialStarted && !paidUntil && !awaitingAuthorization && !subscription.cancelRequested && <p>Refresh status to check the latest provider update.</p>}
       </div>
       {confirmTrialCancel && <div className="mt-4 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4">

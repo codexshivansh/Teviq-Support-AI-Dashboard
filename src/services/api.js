@@ -388,7 +388,7 @@ export const api = {
       requiresAuth: true, signal, cache: "no-store"
     });
   },
-  subscriptionPayments(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/payments`, { requiresAuth: true }); },
+  subscriptionPayments(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/payments`, { requiresAuth: true, signal, cache: "no-store" }); },
   walletSummary(brandId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/summary`, { requiresAuth: true }); },
   walletAnalytics(brandId, from, to) { return request(`/api/wallet/${encodeURIComponent(brandId)}/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { requiresAuth: true }); },
   walletRechargeQuote(brandId, netPaise) { return request(`/api/wallet/${encodeURIComponent(brandId)}/quote?netPaise=${encodeURIComponent(netPaise)}`, { requiresAuth: true }); },
@@ -433,7 +433,7 @@ export const api = {
       requiresAuth: true, signal, method: 'POST', ...(consent ? { body: JSON.stringify(consent) } : {})
     });
   },
-  subscriptionRenewalStatus(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true }); },
+  subscriptionRenewalStatus(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, signal, cache: "no-store" }); },
   subscriptionRenewalRecovery(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/recovery`, { requiresAuth: true }); },
   startSubscriptionRenewal(brandId, consentVersion, targetPlanId, expectedPaidUntil) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion, targetPlanId, expectedPaidUntil }) }); },
   refreshSubscriptionRenewal(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/refresh`, { requiresAuth: true, method: 'POST' }); },

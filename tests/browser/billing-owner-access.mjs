@@ -44,6 +44,96 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+for (const hasPaidAccess of [false, true]) {
+  test(`cancellation recovers a saved request after provider failure during ${hasPaidAccess ? "paid access" : "trial"}`, { timeout: 20000 }, async t => {
+    const { page, url } = await openFixture(t);
+    const until = new Date(Date.now() + 86400000).toISOString();
+    const started = new Date(Date.now() - 86400000).toISOString();
+    const current = {
+      id: "fixture-subscription", providerSubscriptionId: "sub_fixture", planId: plan.id, amount: 99900,
+      status: hasPaidAccess ? "active" : "authenticated",
+      accessStartedAt: started, trialAccessEndsAt: until, firstChargeAt: until,
+      paidUntil: hasPaidAccess ? until : null, cancelRequested: false, cancelled: false
+    };
+    const replacement = {
+      providerSubscriptionId: "sub_fixture_replacement", status: "authenticated",
+      scheduledDowngrade: true, planId: plan.id, authorizationDeadlineAt: until,
+      scheduledStartAt: until, cancelRequested: true
+    };
+    const actions = [];
+    let checkoutRequests = 0;
+    let renewalReads = 0;
+    const initialRead = Promise.withResolvers();
+    t.after(() => initialRead.resolve());
+    await page.route("https://checkout.razorpay.com/**", route => {
+      checkoutRequests++;
+      return route.abort();
+    });
+    await page.route("**/api/**", route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+      if (path === "/api/subscriptions/plans") return route.fulfill({ json: starter });
+      if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: current } });
+      if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+      if (path.endsWith("/renewal")) {
+        renewalReads++;
+        if (hasPaidAccess && renewalReads === 1) {
+          return initialRead.promise.then(() => route.fulfill({ json: { renewal: replacement } }));
+        }
+        return route.fulfill({ json: {
+          renewal: hasPaidAccess && current.cancelRequested && !current.cancelled ? replacement : null
+        } });
+      }
+      if (path.endsWith("/cancel")) {
+        actions.push("cancel");
+        current.cancelRequested = true;
+        return route.fulfill({ status: 503, json: { message: "Provider confirmation unavailable." } });
+      }
+      if (path.endsWith("/refresh")) {
+        actions.push("refresh");
+        current.status = "cancelled";
+        current.cancelled = true;
+        return route.fulfill({ json: { subscription: current } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+
+    await page.goto(url);
+    const paidPeriod = page.getByText(/^Verified paid access until /);
+    if (hasPaidAccess) {
+      await paidPeriod.waitFor();
+      await page.getByRole("button", { name: "Cancel autopay", exact: true }).click();
+    } else {
+      await page.getByText(/^First monthly charge ·/).waitFor();
+      await page.getByRole("button", { name: "Cancel trial", exact: true }).click();
+      await page.getByRole("button", { name: "End trial and cancel AutoPay", exact: true }).click();
+    }
+    await page.getByRole("heading", { name: "Confirming cancellation", exact: true }).waitFor();
+    await page.getByText("Razorpay has yet to confirm cancellation.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Cancel autopay|Cancel trial|Set up autopay again)$/ }).count(), 0);
+    if (hasPaidAccess) {
+      await page.getByText("Cancellation of the new mandate is still pending with Razorpay.", { exact: true }).waitFor();
+      assert.equal(await paidPeriod.isVisible(), true);
+    } else {
+      await page.getByText("Trial access has ended.", { exact: true }).waitFor();
+      await page.getByText(/^Original first charge date ·/).waitFor();
+      assert.equal(await page.getByText(/^Trial period ·/).count(), 0);
+    }
+
+    await page.getByRole("button", { name: "Refresh status", exact: true }).click();
+    await page.getByRole("heading", { name: "Autopay cancelled", exact: true }).waitFor();
+    await page.getByText("This mandate’s cancellation is confirmed.", { exact: true }).waitFor();
+    initialRead.resolve();
+    await page.clock.runFor(50);
+    assert.equal(await page.getByText(/^(First monthly charge|Original first charge date) ·/).count(), 0);
+    if (hasPaidAccess) assert.equal(await paidPeriod.isVisible(), true);
+    assert.equal(await page.getByText(/cancellation is still pending/).count(), 0);
+    assert.deepEqual(actions, ["cancel", "refresh"]);
+    assert.equal(checkoutRequests, 0);
+  });
+}
+
 test("a stalled status read and a failed catalog recover without opening trial checkout", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   const stalled = Promise.withResolvers();
