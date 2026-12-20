@@ -4,6 +4,7 @@ import { Card } from "../components/Card";
 import { GroqBillingEvidence } from "../components/GroqBillingEvidence";
 import { AllocatedGroqAmounts } from "../components/GroqWorkspaceAllocations";
 import { PlatformInvitations } from "../components/PlatformInvitations";
+import { DelegatedPlatformInvitations, PlatformInvitationDelegations } from "../components/PlatformInvitationDelegations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
 import { useVisibleTab } from "../hooks/useVisibleTab";
@@ -1319,6 +1320,8 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
                   setConfirmId(member.userId);
                 }}>Remove</Button>
             </div>}
+            {member.role === "cofounder_admin" && <PlatformInvitationDelegations
+              memberId={member.userId} active={member.status === "active"} staffRoles={staffRoles} errorText={errorText} />}
             {confirmId === member.userId && <fieldset className="w-full min-w-0 space-y-3 border-t border-line pt-3"
               onKeyDown={event => {
                 if (event.key !== "Escape" || busy) return;
@@ -1338,6 +1341,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
         {(filteredMembers ?? members).next && <Button variant="secondary" disabled={busy} onClick={() => void more("members")}>Load more members</Button>}
       </Card>}
       {profile?.role === "platform_owner" && <PlatformInvitations staffRoles={staffRoles} errorText={errorText} />}
+      {profile?.role === "cofounder_admin" && <DelegatedPlatformInvitations staffRoles={staffRoles} errorText={errorText} />}
       {profile?.role === "platform_owner" && <PlatformAudit />}
     </main>
   );

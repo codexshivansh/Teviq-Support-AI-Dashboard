@@ -201,6 +201,22 @@ export const api = {
       method: "DELETE", requiresAuth: true
     });
   },
+  platformInvitationPermissions(signal) {
+    return request("/api/platform-team/invitation-permissions", { requiresAuth: true, cache: "no-store", signal });
+  },
+  platformInvitationDelegations(memberId, after, signal) {
+    return platformTeamPage(`members/${encodeURIComponent(memberId)}/invitation-delegations`, after, signal);
+  },
+  grantPlatformInvitationDelegation(memberId, details, signal) {
+    return request(`/api/platform-team/members/${encodeURIComponent(memberId)}/invitation-delegations`, {
+      method: "POST", requiresAuth: true, body: JSON.stringify(details), signal
+    });
+  },
+  revokePlatformInvitationDelegation(memberId, delegationId, signal) {
+    return request(`/api/platform-team/members/${encodeURIComponent(memberId)}/invitation-delegations/${encodeURIComponent(delegationId)}`, {
+      method: "DELETE", requiresAuth: true, signal
+    });
+  },
   platformTeamInvitations(after, signal) {
     return platformTeamPage("invitations", after, signal);
   },

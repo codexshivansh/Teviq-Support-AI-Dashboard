@@ -10,7 +10,7 @@ const emailStatuses = {
   needs_review: "Email delivery needs review"
 };
 
-export function PlatformInvitations({ staffRoles, errorText }) {
+export function PlatformInvitations({ staffRoles, allowedRoles = staffRoles, errorText }) {
   const [page, setPage] = useState({ invitations: [], next: null });
   const [request, setRequest] = useState({ after: null });
   const [loading, setLoading] = useState(true);
@@ -75,6 +75,7 @@ export function PlatformInvitations({ staffRoles, errorText }) {
   }
 
   const controlsDisabled = busy || loading;
+  const selectedRole = allowedRoles[role] ? role : Object.keys(allowedRoles)[0];
 
   return (
     <Card className="space-y-4">
@@ -86,7 +87,7 @@ export function PlatformInvitations({ staffRoles, errorText }) {
         event.preventDefault();
         const delivery = event.nativeEvent.submitter?.value === "email" ? "email" : "manual";
         void mutate(async () => {
-          const result = await api.createPlatformInvitation(email.trim(), role, delivery);
+          const result = await api.createPlatformInvitation(email.trim(), selectedRole, delivery);
           setEmail("");
           return result;
         }, delivery === "email" ? "Test invitation email queued." : "Invitation code created.");
@@ -96,9 +97,9 @@ export function PlatformInvitations({ staffRoles, errorText }) {
             onChange={event => setEmail(event.target.value)} className="rounded-xl border border-line bg-transparent px-3 py-2" />
         </label>
         <label className="grid gap-1 text-sm text-ink">Role
-          <select value={role} onChange={event => setRole(event.target.value)} disabled={controlsDisabled}
+          <select value={selectedRole} onChange={event => setRole(event.target.value)} disabled={controlsDisabled}
             className="rounded-xl border border-line bg-transparent px-3 py-2">
-            {Object.entries(staffRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {Object.entries(allowedRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <div className="flex flex-wrap gap-2 sm:col-span-2">
