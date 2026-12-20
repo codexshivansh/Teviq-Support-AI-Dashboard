@@ -562,6 +562,8 @@ function TrialBilling({ brandId }) {
   const plan = plans.find(item => item.id === (subscription?.planId || chosenPlan));
   const restartPlan = plans.find(item => item.id === chosenPlan);
   const singleCreditOffer = plans.length === 1 && Number.isSafeInteger(plans[0].trialCredits);
+  const creditOfferUnavailable = !subscription && (catalogLoad === 'unavailable' ||
+    (catalogReady && selected === 'teviq' && !singleCreditOffer));
   async function findRenewalRecovery() {
     setBusy(true);
     setRecoveryUrl('');
@@ -574,7 +576,7 @@ function TrialBilling({ brandId }) {
     finally { setBusy(false); }
   }
   function journeyTitle() {
-    if (!subscription) return statusReady && catalogReady
+    if (!subscription) return statusReady && catalogReady && !creditOfferUnavailable
       ? singleCreditOffer ? 'Start your 3-day trial' : 'Choose your trial plan'
       : 'Plans & payment';
     if (subscription.reviewRequired) return 'Payment needs review';
@@ -620,7 +622,7 @@ function TrialBilling({ brandId }) {
         setCatalogRevision(value => value + 1);
       }}>Retry loading plans</button>
     </section>}
-    {catalogLoad === 'unavailable' && !subscription && <p role="status" className="rounded-2xl border border-line bg-panel p-5">
+    {statusReady && creditOfferUnavailable && <p role="status" className="rounded-2xl border border-line bg-panel p-5">
       Trial checkout is currently unavailable for this workspace.
     </p>}
     {trialBlocked && <section aria-label="Trial eligibility" className="space-y-3 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-5 text-sm">
@@ -683,7 +685,7 @@ function TrialBilling({ brandId }) {
         </div> : <button type="button" disabled={busy} onClick={() => { choosePlan(subscription.planId); setConsent(false); setReviewRestart(true); }} className="rounded-xl bg-indigo-600 px-4 py-2 text-white">Set up autopay again</button>}
       </div>}
       <div className="mt-5 flex flex-wrap gap-3"><button type="button" disabled={busy} onClick={() => act('refresh')} className="rounded-xl border border-line px-4 py-2">Refresh status</button>{awaitingAuthorization && !trialBlocked ? <button type="button" disabled={busy || !consentVersion || subscription.reviewRequired} onClick={() => act('start', subscription.planId)} className="rounded-xl border border-line px-4 py-2">Continue authorization</button> : null}{!closed && !subscription.cancelRequested && <button type="button" disabled={busy} onClick={() => subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? setConfirmTrialCancel(true) : act('cancel')} className="rounded-xl border border-line px-4 py-2">{subscription.accessStartedAt && !isPaidPeriod && Date.parse(trialEndAt) > Date.now() ? 'Cancel trial' : 'Cancel autopay'}</button>}</div>
-    </div> : <>{!trialBlocked && statusReady && catalogReady && (singleCreditOffer ? <section className="rounded-2xl border border-line bg-panel p-5" aria-labelledby="credit-trial-plan">
+    </div> : <>{!trialBlocked && !creditOfferUnavailable && statusReady && catalogReady && (singleCreditOffer ? <section className="rounded-2xl border border-line bg-panel p-5" aria-labelledby="credit-trial-plan">
       <h2 id="credit-trial-plan" className="font-semibold">{plan.name}</h2>
       <p className="my-2"><strong className="text-2xl">₹{(plan.amount_paise / 100).toLocaleString('en-IN')}</strong> <span className="text-muted">/ month after trial</span></p>
       <p className="text-sm leading-6 text-muted">Website, WhatsApp and Instagram included.</p>
@@ -696,7 +698,7 @@ function TrialBilling({ brandId }) {
         <span className="text-sm text-muted">{option.features.map(feature => ({widget:'Website widget', whatsapp:'WhatsApp', instagram:'Instagram'}[feature] || feature)).join(' · ')}</span>
       </label>)}
     </fieldset>)}
-    {plan && !trialBlocked && statusReady && catalogReady && <>
+    {plan && !trialBlocked && !creditOfferUnavailable && statusReady && catalogReady && <>
     <h2 className="font-semibold">{singleCreditOffer ? 'Review and authorize AutoPay' : `2. Review ${plan.name} and authorize`}</h2>
     {singleCreditOffer ? <div className="space-y-4 rounded-2xl border border-line bg-panel p-5 text-sm leading-6">
       <ul className="list-disc space-y-2 pl-5 text-muted">

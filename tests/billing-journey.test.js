@@ -6,4 +6,6 @@ test('selected plan survives login/onboarding and ignores arbitrary query values
  assert.equal(rememberPurchase('?plan=standard',store),'standard');
  assert.equal(rememberPurchase('',store),'standard');
  assert.equal(rememberPurchase('?plan=free-unlimited',store),'standard');
+ assert.equal(rememberPurchase('?plan=teviq',store),'teviq');
+ assert.equal(rememberPurchase('',store),'teviq');
 });

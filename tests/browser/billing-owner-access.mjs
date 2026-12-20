@@ -83,7 +83,7 @@ test("single-plan trial shows the consented credit allowance and waits for verif
     if (path.endsWith("/credit-balance") || path.endsWith("/credit-usage")) return route.fulfill({ json: {} });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(url);
+  await page.goto(`${url}?plan=teviq`);
   await page.getByRole("heading", { name: "Start your 3-day trial" }).waitFor();
   await page.getByText("27 trial credits · 1,000 credits per paid cycle").waitFor();
   assert.equal(await page.getByRole("radio").count(), 0);
@@ -101,6 +101,23 @@ test("single-plan trial shows the consented credit allowance and waits for verif
     trialAccessEndsAt: new Date(setup + 72 * 3600000).toISOString() };
   await page.clock.runFor(6000);
   await page.getByRole("heading", { name: "Your trial has started" }).waitFor();
+});
+
+test("a single-plan pricing link cannot open a legacy checkout for an out-of-cohort workspace", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path.endsWith("/plans")) return route.fulfill({ json: starter });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null, trialEligibility: "available" } });
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(`${url}?plan=teviq`);
+  await page.getByText("Trial checkout is currently unavailable for this workspace.").waitFor();
+  assert.equal(await page.getByRole("radio").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Continue to Razorpay", exact: true }).count(), 0);
 });
 
 for (const hasPaidAccess of [false, true]) {
