@@ -380,7 +380,7 @@ export const api = {
   revokeWorkspaceInvitation(brandId, invitationId) {
     return workspaceTeamRequest(brandId, `invitations/${encodeURIComponent(invitationId)}`, { method: "DELETE" });
   },
-  subscriptionPlans() { return request('/api/subscriptions/plans', { requiresAuth: true }); },
+  subscriptionPlans({ signal } = {}) { return request('/api/subscriptions/plans', { requiresAuth: true, signal, cache: "no-store" }); },
   subscriptionStatus(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, signal, cache: "no-store" }); },
   workspaceRetention(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/retention`, { requiresAuth: true, signal, cache: 'no-store' }); },
   checkBillingOwnerAccess(brandId, signal) {

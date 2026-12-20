@@ -44,6 +44,80 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("a stalled status read and a failed catalog recover without opening trial checkout", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  const stalled = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let statusReads = 0;
+  let catalogReads = 0;
+  const writes = [];
+  const checkoutRequests = [];
+
+  await page.route("https://checkout.razorpay.com/**", route => {
+    checkoutRequests.push(route.request().url());
+    return route.abort();
+  });
+  await page.route("**/api/**", async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== "GET") {
+      writes.push(path);
+      return route.abort();
+    }
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/plans") {
+      catalogReads++;
+      if (catalogReads === 1) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: starter });
+    }
+    if (path === "/api/subscriptions/fixture") {
+      statusReads++;
+      if (statusReads === 1) {
+        stalled.resolve();
+        await release.promise;
+        return route.fulfill({ json: { subscription: null, trialEligibility: "used" } });
+      }
+      return route.fulfill({ json: { subscription: null, trialEligibility: "available" } });
+    }
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    return route.fulfill({ status: 404 });
+  });
+
+  try {
+    await page.goto(url + "?plan=starter");
+    await stalled.promise;
+    const status = page.getByText("Checking workspace billing status…", { exact: true });
+    const review = page.getByRole("heading", { name: "2. Review Starter and authorize", exact: true });
+    const checkout = page.getByRole("button", { name: "Continue to Razorpay", exact: true });
+    await status.waitFor();
+    await page.getByText("Could not load the current plans.", { exact: true }).waitFor();
+    const catalogRecovered = page.waitForResponse(response => response.url().endsWith("/api/subscriptions/plans") && response.ok());
+    await page.getByRole("button", { name: "Retry loading plans", exact: true }).click();
+    await catalogRecovered;
+    await page.getByText("Could not load the current plans.", { exact: true }).waitFor({ state: "detached" });
+    await status.waitFor();
+    assert.equal(await review.count(), 0);
+    assert.equal(await checkout.count(), 0);
+
+    await page.clock.fastForward(20001);
+    await page.getByText("Could not verify this workspace’s billing status.", { exact: true }).waitFor();
+    await status.waitFor({ state: "detached" });
+    assert.equal(await review.count(), 0);
+    await page.getByRole("button", { name: "Retry billing status", exact: true }).click();
+    await review.waitFor();
+    assert.equal(await page.getByRole("radio", { name: /Starter/ }).isChecked(), true);
+    assert.equal(await checkout.isDisabled(), true);
+    release.resolve();
+    await page.clock.runFor(50);
+    assert.equal(await review.isVisible(), true);
+    assert.equal(await checkout.isDisabled(), true);
+    assert.deepEqual([statusReads, catalogReads, writes, checkoutRequests], [2, 2, [], []]);
+  } finally {
+    release.resolve();
+  }
+});
+
 test("a changed downgrade date requires fresh consent before Razorpay opens", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   const standard = { id: "standard-test-v1", name: "Standard", amount_paise: 249900, currency: "INR", features: ["widget"] };
