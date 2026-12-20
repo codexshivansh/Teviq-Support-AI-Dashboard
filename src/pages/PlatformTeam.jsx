@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { GroqBillingEvidence } from "../components/GroqBillingEvidence";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
@@ -1152,7 +1153,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
         {loading && <p role="status">Checking platform access…</p>}
         {error && <p role="alert">{error}</p>}
         {!loading && !profile && <Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Check access again</Button>}
-        {profile && (profile.role === "platform_owner" ? billingReview : <p role="alert">Platform owner access is required.</p>)}
+        {profile && (profile.role === "platform_owner" ? <>{billingReview}<GroqBillingEvidence /></> : <p role="alert">Platform owner access is required.</p>)}
       </main>
     );
   }

@@ -86,6 +86,16 @@ export const api = {
   platformTeamProfile(signal) {
     return request("/api/platform-team/me", { requiresAuth: true, signal });
   },
+  readGroqBillingEvidence(period, signal) {
+    return request(`/api/platform-team/groq-billing-evidence?${new URLSearchParams(period)}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  recordGroqBillingEvidence(invoice, signal) {
+    return request("/api/platform-team/groq-billing-evidence", {
+      method: "POST", requiresAuth: true, body: JSON.stringify(invoice), signal
+    });
+  },
   platformTeamWorkspaces(after, signal) {
     return platformTeamPage("workspaces", after, signal);
   },
