@@ -6,6 +6,7 @@ import { workspaceTeamAvailable } from '../lib/workspaceTeam';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { CreditBillingPanel } from '../components/CreditBillingPanel';
+import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
@@ -551,6 +552,9 @@ function TrialBilling({ brandId }) {
   const downgradePaymentFailed = downgradeRenewalFailed(renewal);
   const renewalPastDue = expiredPaidCheckout && (downgradePaymentFailed ||
     (['pending', 'halted'].includes(subscription?.status) && !subscription.cancelRequested && !subscription.cancelled));
+  const creditPaymentNeedsAttention = creditPlan && ['pending', 'halted'].includes(subscription.status) &&
+    (renewalPastDue || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
+    !renewalNeedsReview && !subscription.cancelRequested && !subscription.cancelled;
   const paidUntil = subscription?.paidUntil ? new Date(subscription.paidUntil).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '';
   const quote = planChangeEstimate?.quote;
   const currentQuote = quote && planChangeEstimate.brandId === brandId && quote.targetPlanId === targetPlanId &&
@@ -636,12 +640,15 @@ function TrialBilling({ brandId }) {
       <button type="button" disabled={busy} onClick={recheckTrialEligibility}
         className="rounded-xl border border-line px-4 py-2 font-semibold disabled:opacity-50">Check trial eligibility</button>
     </section>}
-    {renewalPastDue && !renewalNeedsReview && <section className="space-y-3 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-5" aria-labelledby="renewal-recovery-title">
+    {renewalPastDue && !renewalNeedsReview && !creditPlan && <section className="space-y-3 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-5" aria-labelledby="renewal-recovery-title">
       <h2 id="renewal-recovery-title" className="text-lg font-semibold">Resolve your existing renewal</h2>
       <p className="text-sm">Your last verified paid period ended {paidUntil} IST. Use Razorpay to see the available payment options, then refresh billing status here.</p>
       {recoveryUrl ? <a href={recoveryUrl} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Open Razorpay recovery</a>
         : <button type="button" disabled={busy} onClick={findRenewalRecovery} className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">Check payment options</button>}
     </section>}
+    {creditPlan && <CreditSubscriptionPaymentMethod brandId={brandId} subscription={subscription}
+      needsRecovery={creditPaymentNeedsAttention} busy={busy} checkoutLifecycle={checkoutLifecycle}
+      onCheckoutOpen={setAuthorizationOpen} onReconcile={() => act('refresh')} />}
     {(expiredPaidCheckout || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
       <WorkspaceRetention key={`${subscription.id}:${subscription.paidUntil || trialEndAt}:${subscription.cancelled}:${subscription.cancelRequested}`}
         brandId={brandId} subscription={subscription} />}

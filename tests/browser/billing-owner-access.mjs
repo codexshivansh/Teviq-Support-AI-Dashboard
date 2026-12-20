@@ -951,3 +951,114 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
     await page.screenshot({ path: process.env.CREDIT_BILLING_SCREENSHOT });
   }
 });
+
+test("credit payment methods separate card history, require an explicit update and surface recovery", {
+  timeout: 20000
+}, async t => {
+  const { page, url } = await openFixture(t);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    window.cardCheckoutOpens = 0;
+    window.Razorpay = class {
+      constructor(options) { this.options = options; }
+      open() {
+        window.cardCheckoutOpens++;
+        window.cardOptions = this.options;
+      }
+    };
+  });
+  const paidUntil = new Date(Date.now() + 86400000).toISOString();
+  const paidAt = new Date(Date.now() - 86400000).toISOString();
+  const subscription = { id:"fixture", planId:"credit-subscription-inr-v1", providerSubscriptionId:"sub_Observed",
+    amount:99900, status:"active", paidUntil, accessStartedAt:paidAt, cancelled:false, cancelRequested:false };
+  let method = "card";
+  let recoveryUrl = null;
+  let allowed = true;
+  let checkoutPrepares = 0;
+  let refreshes = 0;
+  let externalCheckoutRequests = 0;
+  let delayedCheckout;
+  await page.route("https://checkout.razorpay.com/**", route => {
+    externalCheckoutRequests++;
+    return route.abort();
+  });
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
+    if (path.endsWith("/credit-payment-method")) return route.fulfill({ json:{
+      status:recoveryUrl ? "payment_due" : "active", method, lastPayment:{ method:"card", last4:"0291", network:"Visa", paidAt },
+      supportedMethods:["card","upi"], canChangeCard:!recoveryUrl && method==="card", recoveryUrl, managedByOtherOwner:false
+    } });
+    if (path.endsWith("/credit-payment-method/card-checkout")) {
+      checkoutPrepares++;
+      if (delayedCheckout) {
+        delayedCheckout.started.resolve();
+        await delayedCheckout.release.promise;
+      }
+      return route.fulfill({ json:{ keyId:"rzp_test_Observed", subscriptionId:"sub_Observed" } });
+    }
+    if (path.endsWith("/subscriptions/fixture/refresh")) {
+      refreshes++;
+      assert.equal(route.request().postData(),null);
+      method="upi";
+      return route.fulfill({ json:{subscription} });
+    }
+    if (path.endsWith("/subscriptions/fixture")) return route.fulfill({ json:{subscription} });
+    if (path.endsWith("/plans")) return route.fulfill({ json:{ plans:[{
+      id:subscription.planId,name:"Teviq",amount_paise:99900,features:["widget","whatsapp","instagram"]
+    }],consentVersion:"fixture" } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json:{renewal:null} });
+    return route.fulfill({ status:404 });
+  });
+  await page.goto(url);
+  await page.getByText("Subscription payment method", { exact:true }).click();
+  const paymentPanel = page.locator("details").filter({ has:page.locator("summary").getByText("Subscription payment method", { exact:true }) });
+  await paymentPanel.getByText("Visa ending in 0291", { exact:true }).waitFor();
+  if (process.env.CREDIT_PAYMENT_METHOD_SCREENSHOT) {
+    await paymentPanel.screenshot({ path:process.env.CREDIT_PAYMENT_METHOD_SCREENSHOT });
+  }
+  assert.equal(checkoutPrepares,0);
+  await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).click();
+  await paymentPanel.getByRole("status").getByText("Follow the steps in Razorpay to update your card.").waitFor();
+  assert.deepEqual(await page.evaluate(() => ({
+    subscription:window.cardOptions.subscription_id,
+    key:window.cardOptions.key,
+    update:window.cardOptions.subscription_card_change
+  })),{ subscription:"sub_Observed",key:"rzp_test_Observed",update:true });
+  await page.evaluate(() => window.cardOptions.handler({ razorpay_payment_id:"pay_UntrustedCallback" }));
+  await paymentPanel.getByText("UPI AutoPay", { exact:true }).waitFor();
+  await paymentPanel.getByText("Visa ending in 0291", { exact:true }).waitFor();
+  assert.equal(await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).count(),0);
+  assert.equal(refreshes,1);
+
+  method="card";
+  await paymentPanel.getByRole("button", { name:"Refresh payment method" }).click();
+  await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).waitFor();
+  delayedCheckout={started:Promise.withResolvers(),release:Promise.withResolvers()};
+  await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).click();
+  try{
+    await delayedCheckout.started.promise;
+    allowed=false;
+    await page.evaluate(() => {
+      window.setBillingVisibility("hidden");
+      window.setBillingVisibility("visible");
+    });
+    await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+  } finally{
+    delayedCheckout.release.resolve();
+  }
+  assert.equal(await page.evaluate(() => window.cardCheckoutOpens),1);
+  assert.equal(externalCheckoutRequests,0);
+
+  allowed=true;
+  subscription.status="pending";
+  subscription.paidUntil=paidAt;
+  recoveryUrl="https://rzp.io/rzp/CreditRecovery";
+  await page.reload();
+  const recoveryLink = paymentPanel.getByRole("link", { name:"Open Razorpay payment recovery" });
+  await recoveryLink.waitFor();
+  assert.equal(await recoveryLink.getAttribute("href"),recoveryUrl);
+  assert.equal(await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).count(),0);
+  assert.equal(checkoutPrepares,2);
+  assert.equal(externalCheckoutRequests,0);
+});

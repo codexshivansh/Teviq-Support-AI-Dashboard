@@ -420,6 +420,16 @@ export const api = {
       requiresAuth: true, signal, cache: 'no-store', method: 'PUT', body: JSON.stringify(preferences)
     });
   },
+  creditPaymentMethod(brandId, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-payment-method`, {
+      requiresAuth: true, signal, cache: 'no-store'
+    });
+  },
+  prepareCreditCardChange(brandId, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-payment-method/card-checkout`, {
+      requiresAuth: true, signal, cache: 'no-store', method: 'POST'
+    });
+  },
   creditOffer() { return request('/api/billing/credit-offer', { requiresAuth: true }); },
   creditRechargeQuote(credits) {
     return request(`/api/billing/credit-offer/recharge-quote?credits=${encodeURIComponent(credits)}`, { requiresAuth: true });
