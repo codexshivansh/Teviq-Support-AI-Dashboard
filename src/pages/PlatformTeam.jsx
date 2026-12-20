@@ -548,6 +548,44 @@ function GroqListCost({ estimate }) {
   </section>;
 }
 
+const settlementPostings = {
+  creditMinor: "Provider credits",
+  debitMinor: "Provider debits",
+  feeMinor: "Gateway fees",
+  taxMinor: "Tax on fees"
+};
+const settlementUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function formatSettlementMinor(amount, currency) {
+  if (currency === "INR") return formatLedgerPaise(amount);
+  const digits = amount.padStart(3, "0");
+  return settlementUsd.format(`${digits.slice(0, -2)}.${digits.slice(-2)}`);
+}
+
+function RazorpayTestSettlements({ report }) {
+  const ledgers = [["Subscriptions", report.subscriptions], ["Prepaid wallet", report.prepaidWallet]];
+  return <section aria-labelledby="razorpay-settlement-title" className="space-y-3 border-t border-line pt-3">
+    <div>
+      <h3 id="razorpay-settlement-title" className="text-sm font-semibold text-ink">Razorpay Test settlements</h3>
+      <p className="text-xs text-muted"><time dateTime={report.from}>{report.from}</time> to <time dateTime={report.through}>{report.through}</time> · India report dates</p>
+    </div>
+    {ledgers.every(([, rows]) => rows.length === 0) &&
+      <p className="text-sm text-muted">No matched Test Mode settlement entries in this period.</p>}
+    {ledgers.map(([label, rows]) => rows.length > 0 && <div key={label} className="space-y-2">
+      <h4 className="text-sm font-medium text-ink">{label}</h4>
+      {rows.map(row => <div key={row.currency} className="space-y-2">
+        <p className="text-xs text-muted">{row.currency} · {row.matchedEntries} {row.matchedEntries === 1 ? "matched entry" : "matched entries"}</p>
+        <dl className="grid grid-cols-2 gap-3 text-sm xl:grid-cols-4">
+          {Object.entries(settlementPostings).map(([key, title]) => <div key={key} className="min-w-0">
+            <dt>{title}</dt>
+            <dd className="break-words font-semibold text-ink">{formatSettlementMinor(row[key], row.currency)}</dd>
+          </div>)}
+        </dl>
+      </div>)}
+    </div>)}
+  </section>;
+}
+
 function SubscriptionPortfolio() {
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -607,6 +645,7 @@ function SubscriptionPortfolio() {
             <dt>{label}</dt><dd className="break-words font-semibold text-ink">{formatLedgerPaise(summary[key])}</dd>
           </div>)}
         </dl>
+        {summary.razorpaySettlement && <RazorpayTestSettlements report={summary.razorpaySettlement} />}
         {summary.groqListCost && <GroqListCost estimate={summary.groqListCost} />}
       </>}
       {(summary || error) && <Button variant="secondary" onClick={() => {
