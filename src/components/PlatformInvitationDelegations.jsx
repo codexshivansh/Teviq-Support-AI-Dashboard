@@ -160,12 +160,13 @@ export function PlatformInvitationDelegations({ memberId, active, staffRoles, er
       }, signal), "Invitation permission granted.");
     }}>
       <label className="min-w-0 space-y-1 text-sm text-ink">Can invite this role
-        <select className={fieldClass} name="role" disabled={busy || loading}>
+        <select className={fieldClass} name="role" aria-label="Can invite this role" disabled={busy || loading}>
           {grantableRoles.map(role => <option key={role} value={role}>{staffRoles[role]}</option>)}
         </select>
       </label>
       <label className="min-w-0 space-y-1 text-sm text-ink">Permission expiry (local time)
-        <input className={fieldClass} name="expires" type="datetime-local" required disabled={busy || loading} />
+        <input className={fieldClass} name="expires" type="datetime-local" aria-label="Permission expiry (local time)"
+          required disabled={busy || loading} />
       </label>
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <Button type="submit" disabled={busy || loading}>Grant invitation permission</Button>
