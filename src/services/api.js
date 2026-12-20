@@ -83,6 +83,31 @@ function platformTeamPage(path, after, signal) {
 }
 
 export const api = {
+  platformWalletRefundDelegation(scopeId, signal) {
+    return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}/wallet-refund-delegation`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  setPlatformWalletRefundDelegation(scopeId, allowed, signal) {
+    return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}/wallet-refund-delegation`, {
+      method: "PUT", requiresAuth: true, body: JSON.stringify({ allowed }), signal
+    });
+  },
+  platformWalletRefundAccess(brandId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/wallet-refund-access`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  lookupScopedWalletRefund(brandId, reference, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/wallet-refunds/lookup?reference=${encodeURIComponent(reference)}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  reconcileScopedWalletRefund(brandId, rechargeId, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/wallet-refunds/${encodeURIComponent(rechargeId)}/reconcile`, {
+      method: "POST", requiresAuth: true, body: "{}", signal
+    });
+  },
   platformTeamProfile(signal) {
     return request("/api/platform-team/me", { requiresAuth: true, signal });
   },

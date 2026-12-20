@@ -7,6 +7,7 @@ import { PlatformInvitations } from "../components/PlatformInvitations";
 import { DelegatedPlatformInvitations, PlatformInvitationDelegations } from "../components/PlatformInvitationDelegations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
+import { ScopedWalletRefund, WalletRefundPermission } from "../components/ScopedWalletRefund";
 import { useVisibleTab } from "../hooks/useVisibleTab";
 import { formatWalletCredit } from "../lib/formatWalletCredit";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
@@ -309,6 +310,7 @@ function WorkspaceScopePermissions({ grant, onClose }) {
         </li>;
       })}
     </ul>}
+    {data && <WalletRefundPermission scopeId={grant.scopeId} />}
   </section>;
 }
 
@@ -904,6 +906,7 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
       {["platform_owner", "cofounder_admin"].includes(role) && <>
         <WorkspaceLedger brandId={brandId} ledger={subscriptionLedger} />
         <WorkspaceLedger brandId={brandId} ledger={billedGroqLedger} />
+        {role === "cofounder_admin" && <ScopedWalletRefund brandId={brandId} />}
       </>}
       {role === "platform_owner" && <>
         <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />
