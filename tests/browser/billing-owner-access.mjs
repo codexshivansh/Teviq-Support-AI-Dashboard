@@ -44,6 +44,72 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("a changed downgrade date requires fresh consent before Razorpay opens", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  const standard = { id: "standard-test-v1", name: "Standard", amount_paise: 249900, currency: "INR", features: ["widget"] };
+  const originalDate = new Date(Date.now() + 7 * 86400000).toISOString();
+  const revisedDate = new Date(Date.now() + 8 * 86400000).toISOString();
+  const consentVersion = "scheduled-downgrade-autopay-v1";
+  const attempts = [];
+  let checkoutRequests = 0;
+  let paidUntil = originalDate;
+
+  await page.route("https://checkout.razorpay.com/**", route => {
+    checkoutRequests++;
+    return route.abort();
+  });
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/plans") {
+      return route.fulfill({ json: { ...starter, plans: [{ ...plan, currency: "INR" }, standard] } });
+    }
+    if (path === "/api/subscriptions/fixture") {
+      return route.fulfill({ json: { subscription: {
+        id: "fixture-subscription", planId: standard.id, amount: standard.amount_paise, currency: standard.currency,
+        status: "completed", paidUntil, accessStartedAt: new Date(Date.now() - 86400000).toISOString()
+      } } });
+    }
+    if (path === "/api/subscriptions/fixture/renewal") {
+      if (request.method() === "GET") return route.fulfill({ json: { renewal: null, downgradeConsentVersion: consentVersion } });
+      attempts.push(request.postDataJSON());
+      if (attempts.length === 1) {
+        paidUntil = revisedDate;
+        return route.fulfill({ status: 409, json: {
+          error: "downgrade_billing_date_changed",
+          message: "Review the current billing date and confirm the lower plan again."
+        } });
+      }
+      return route.fulfill({ json: { renewal: { scheduledDowngrade: true, planId: plan.id,
+        scheduledStartAt: revisedDate, authorizationDeadlineAt: originalDate, status: "creating" } } });
+    }
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url);
+  await page.getByLabel("Plan for the next cycle").selectOption(plan.id);
+  const consent = page.getByRole("checkbox", { name: /authorize recurring payments for the selected lower plan/ });
+  const submit = page.getByRole("button", { name: "Authorize lower plan" });
+  await consent.check();
+  await submit.click();
+  await page.getByText("Review the current billing date and confirm the lower plan again.").waitFor();
+  const displayedDate = new Date(revisedDate).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short"
+  });
+  await page.getByText(new RegExp(`Your current plan remains available until ${displayedDate}`, "i")).waitFor();
+  assert.equal(await consent.isChecked(), false);
+  assert.equal(await submit.isDisabled(), true);
+  assert.equal(checkoutRequests, 0);
+  await consent.check();
+  await submit.click();
+  await page.getByText("Mandate creation is being verified. Refresh renewal status before continuing.").waitFor();
+  assert.deepEqual(attempts, [originalDate, revisedDate].map(expectedPaidUntil => ({
+    consentVersion, targetPlanId: plan.id, expectedPaidUntil
+  })));
+});
+
 test("owner billing keeps wallet and invoice details hidden until access is verified", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   const wallet = {

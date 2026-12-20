@@ -366,7 +366,7 @@ export const api = {
   },
   subscriptionRenewalStatus(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true }); },
   subscriptionRenewalRecovery(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/recovery`, { requiresAuth: true }); },
-  startSubscriptionRenewal(brandId, consentVersion, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion, targetPlanId }) }); },
+  startSubscriptionRenewal(brandId, consentVersion, targetPlanId, expectedPaidUntil) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ consentVersion, targetPlanId, expectedPaidUntil }) }); },
   refreshSubscriptionRenewal(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/renewal/refresh`, { requiresAuth: true, method: 'POST' }); },
   planAccess(brandId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/access`, { requiresAuth: true }); },
   startSubscription(brandId, planId, consentVersion) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}`, { requiresAuth: true, method: 'POST', body: JSON.stringify({ planId, consentVersion }) }); },
