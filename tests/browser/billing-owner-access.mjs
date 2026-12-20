@@ -606,3 +606,105 @@ for (const operation of ["manual recharge", "upgrade AutoPay"]) {
     assert.deepEqual(followUps, []);
   });
 }
+
+test("single-plan mobile billing displays exact credits, filters usage and verifies a quoted recharge", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    window.Razorpay = class {
+      constructor(options) { this.options = options; }
+      open() {
+        window.rechargeCheckouts = (window.rechargeCheckouts || 0) + 1;
+        this.options.handler();
+      }
+    };
+  });
+  let captured = false;
+  let realCheckoutRequests = 0;
+  const usageRanges = [];
+  const checkoutPosts = [];
+  const until = new Date(Date.now() + 86400000).toISOString();
+  const startAt = new Date(Date.now() - 86400000).toISOString();
+  const singlePlan = { id: "credit-subscription-inr-v1", name: "Teviq", amount_paise: 99900,
+    features: ["widget", "whatsapp", "instagram"] };
+  const quote = { credits: 500, priceVersion: "credit-recharge-inr-test-v1", totalMinor: 11741,
+    netMinor: 9950, taxMinor: 1791, taxBps: 1800, currency: "INR" };
+  const order = { id: "22c5d9b1-8ebb-4a60-b839-27d8d2caeedf", orderId: "order_FixtureCredits",
+    credits: 500, priceVersion: quote.priceVersion, totalPaise: quote.totalMinor,
+    netPaise: quote.netMinor, taxPaise: quote.taxMinor, currency: quote.currency };
+  await page.route("https://checkout.razorpay.com/**", route => {
+    realCheckoutRequests++;
+    return route.abort();
+  });
+  await page.route("**/api/**", route => {
+    const requestUrl = new URL(route.request().url());
+    const path = requestUrl.pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/plans") return route.fulfill({ json: { plans: [singlePlan], consentVersion: "fixture" } });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: {
+      id: "fixture", planId: singlePlan.id, amount: 99900, status: "active", paidUntil: until,
+      accessStartedAt: startAt, cancelled: false, cancelRequested: false
+    } } });
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    if (path.endsWith("/credit-balance")) return route.fulfill({ json: { balance: {
+      mode: "paid", totalAvailableCredits: captured ? "1250.501" : "750.501", paidThrough: until, reservedCredits: "0.1",
+      includedCredits: { allowance: "1000", used: "250.499", reserved: "0.1", available: "749.401", purchasedUsed: "1.234" },
+      purchasedCredits: { available: captured ? "501.1" : "1.1", reserved: "0", retained: "0", onHold: "0" },
+      manualRechargeAvailable: true,
+      billingHistory: captured ? [{ occurred_at: startAt, kind: "recharge", credits: "500", amount_paise: "11741", status: "paid" }] : []
+    } } });
+    if (path.endsWith("/credit-usage")) {
+      usageRanges.push(requestUrl.searchParams.get("from"));
+      return route.fulfill({ json: { usage: { consumedCredits: "0.123", completedRequests: 1, pendingRequests: 1,
+        channels: { website: "0", whatsapp: "0.123", instagram: "0" }, daily: [{ day: "2026-12-21", credits: "0.123" }] } } });
+    }
+    if (path === "/api/billing/credit-offer") return route.fulfill({ json: { recharge: {
+      minimumCredits: 500, maximumCredits: 10000, recommendedQuantity: 1000, taxConfigured: true,
+      packages: [quote, { ...quote, credits: 1000, totalMinor: 23482 }]
+    } } });
+    if (path.endsWith("/credit-offer/recharge-quote")) {
+      assert.equal(requestUrl.searchParams.get("credits"),"500");
+      return route.fulfill({ json: quote });
+    }
+    if (path.endsWith("/credit-recharges")) {
+      checkoutPosts.push(route.request().postDataJSON());
+      return route.fulfill({ json: { keyId: "rzp_test_Fixture", recharge: { ...order, status: "order_created" } } });
+    }
+    if (path.endsWith(order.id)) {
+      captured = true;
+      return route.fulfill({ json: { recharge: { ...order, status: "paid" } } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url);
+  const panel = page.getByRole("region", { name: "AI credit balance", exact: true });
+  await panel.getByText("750.501", { exact: true }).waitFor();
+  await panel.getByText("About 75–150 conversations", { exact: false }).waitFor();
+  assert.equal(await panel.getByRole("progressbar").getAttribute("value"), "25.04");
+  await panel.getByLabel("Usage range", { exact: true }).selectOption("7");
+  await panel.getByText("0.123 credits used", { exact: true }).waitFor();
+  assert.equal(usageRanges.length, 2);
+  assert.notEqual(usageRanges[0], usageRanges[1]);
+
+  await panel.getByRole("button", { name: "Choose credits" }).click();
+  await panel.getByRole("button", { name: "500 · ₹117.41", exact: true }).click();
+  await panel.getByRole("button", { name: "Review total" }).click();
+  await panel.getByText("₹117.41 total", { exact: true }).waitFor();
+  assert.equal(checkoutPosts.length, 0);
+  await panel.getByRole("button", { name: "Continue to Razorpay test checkout" }).click();
+  await panel.getByText("1,250.501", { exact: true }).waitFor();
+  await panel.getByText("500-credit recharge", { exact: true }).waitFor();
+  assert.deepEqual(checkoutPosts, [{
+    credits: 500, expectedPriceVersion: quote.priceVersion, expectedTotalPaise: 11741, expectedTaxBps: 1800
+  }]);
+  assert.equal(await page.evaluate(() => window.rechargeCheckouts), 1);
+  assert.equal(realCheckoutRequests, 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /\btoken(s)?\b/i);
+  assert.equal(await panel.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  if (process.env.CREDIT_BILLING_SCREENSHOT) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({ path: process.env.CREDIT_BILLING_SCREENSHOT });
+  }
+});

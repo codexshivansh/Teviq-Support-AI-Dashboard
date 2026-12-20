@@ -5,6 +5,7 @@ import { billingTestAvailable } from '../lib/billingTest';
 import { workspaceTeamAvailable } from '../lib/workspaceTeam';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
+import { CreditBillingPanel } from '../components/CreditBillingPanel';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
@@ -498,8 +499,9 @@ function TrialBilling({ brandId }) {
   const expiredCheckoutAvailable = Boolean(!renewal && reactivationConsentVersion && (usedTrialCheckout || expiredPaidCheckout) &&
     (resumingAutoPay || subscription?.status === 'completed'));
   const immediateRenewal = Boolean(renewal?.immediateCharge || expiredCheckoutAvailable);
-  const downgradeOptions = scheduledDowngradeOptions(subscription, renewal, plans, downgradeConsentVersion,
-    Date.now(), activeDowngradeConsentVersion);
+  const creditPlan = subscription?.planId === 'credit-subscription-inr-v1';
+  const downgradeOptions = creditPlan ? [] : scheduledDowngradeOptions(subscription, renewal, plans,
+    downgradeConsentVersion, Date.now(), activeDowngradeConsentVersion);
   const activeDowngrade = Boolean(renewal?.activeDowngrade ||
     (!renewal && subscription?.status === 'active' && downgradeOptions.length));
   const handoffPending = Boolean(renewal?.activeDowngrade && !renewal.providerSubscriptionId);
@@ -507,7 +509,7 @@ function TrialBilling({ brandId }) {
   const downgradePlanId = renewal?.scheduledDowngrade ? renewal.planId : nextRenewalPlanId;
   const downgradePlan = (renewal?.scheduledDowngrade ? plans : downgradeOptions).find(option => option.id === downgradePlanId);
   const awaitingScheduledPayment = awaitingDowngradePayment(renewal);
-  const quotePlans = plans.filter(option => option.id !== subscription?.planId &&
+  const quotePlans = creditPlan ? [] : plans.filter(option => option.id !== subscription?.planId &&
     !downgradeOptions.some(downgrade => downgrade.id === option.id));
   const activeRenewalConsentVersion = immediateRenewal ? reactivationConsentVersion
     : scheduledDowngrade ? activeDowngrade ? activeDowngradeConsentVersion : downgradeConsentVersion
@@ -618,12 +620,15 @@ function TrialBilling({ brandId }) {
     {(expiredPaidCheckout || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
       <WorkspaceRetention key={`${subscription.id}:${subscription.paidUntil || trialEndAt}:${subscription.cancelled}:${subscription.cancelRequested}`}
         brandId={brandId} subscription={subscription} />}
-    {(subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
+    {creditPlan ? <CreditBillingPanel key={brandId} brandId={brandId} />
+      : (subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
       key={`${brandId}:${subscription.planId}:${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
     {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-xl font-semibold">{plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
+      <h2 className="text-xl font-semibold">{creditPlan ? 'Teviq'
+        : plans.find(plan => plan.id === subscription.planId)?.name || subscription.planId} plan</h2>
       <p className="mt-1 text-muted">₹{(subscription.amount / 100).toLocaleString('en-IN')} / month</p>
+      {creditPlan && <p className="mt-1 text-muted">Website, WhatsApp and Instagram included.</p>}
       <div className="my-5 border-y border-line py-4 space-y-2">
         {closed && !cancellationPending && <p>This mandate has ended. No further charges are scheduled on it.</p>}
         {cancellationPending && <p>{closed
@@ -646,7 +651,7 @@ function TrialBilling({ brandId }) {
       {refundNeedsReview && !subscription.reviewRequired && <p role="status" className="mt-2 text-amber-700 dark:text-amber-300">
         Teviq is reviewing a refund. Contact support before switching plans or setting up a new AutoPay mandate.
       </p>}
-      {canRestart && <div className="mt-4">
+      {canRestart && !creditPlan && <div className="mt-4">
         {reviewRestart ? <div className="space-y-3">
           <h3 className="font-semibold">Review your new autopay</h3>
           <label className="block">Monthly plan
@@ -670,7 +675,7 @@ function TrialBilling({ brandId }) {
     </fieldset>}
     {plan && !trialBlocked && statusReady && catalogReady && <><h2 className="font-semibold">2. Review {plan.name} and authorize</h2><label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line bg-panel p-5 text-sm leading-7 text-ink"><input className="mt-1.5 h-5 w-5 shrink-0 accent-indigo-600" type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />I understand the first monthly charge is scheduled 78 hours after setup, at the selected plan price. I must authorize within six hours to receive at least 72 hours of AI access. If I authorize too late, the old mandate must be closed and I must approve a new one. An earlier test checkout showed a ₹5 upfront payment; I will check the actual amount shown in my checkout. I can request cancellation before the first charge, but it must be confirmed by Razorpay.</label>
     <button type="button" disabled={busy || !statusReady || !consent || !consentVersion || brandId === 'teviq'} onClick={() => act('start', chosenPlan)} className="rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white disabled:opacity-50">{openingPlan ? 'Preparing checkout…' : 'Continue to Razorpay'}</button></>}</>}
-    {subscription && (expiredCheckoutAvailable || renewal?.immediateCharge || renewal?.scheduledDowngrade || activeDowngrade || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+    {subscription && !creditPlan && (expiredCheckoutAvailable || renewal?.immediateCharge || renewal?.scheduledDowngrade || activeDowngrade || (isPaidPeriod && (subscription.status === 'completed' || resumingAutoPay || renewal))) ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">{immediateRenewal ? subscription.paidUntil ? 'Restart your subscription' : 'Choose a paid plan' : scheduledDowngrade || activeDowngrade ? 'Schedule a lower plan' : resumingAutoPay ? 'Resume AutoPay' : 'Set up your next renewal'}</h2>
       {immediateRenewal ? <>
         <p className="mt-2">{subscription.paidUntil ? 'Your paid access has ended.' : 'Your trial has ended.'} Your monthly cycle starts after Teviq verifies payment.</p>
@@ -752,15 +757,25 @@ function TrialBilling({ brandId }) {
         <p>{planChangeEstimate.message}</p>
       </div> : null}
     </div> : null}
-    {subscription?.paidUntil && <PaidUpgradePanel key={brandId} brandId={brandId} targetPlan={upgradeTarget} onApplied={() => {
+    {subscription?.paidUntil && !creditPlan && <PaidUpgradePanel key={brandId} brandId={brandId} targetPlan={upgradeTarget} onApplied={() => {
       void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
         .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
     }} />}
-    {subscription ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+    {subscription && !creditPlan ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Verified payments</h2>
       <p className="mt-1 text-muted">Monthly payments appear here after verification.</p>
       {paymentHistoryError ? <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">Payment history could not be refreshed. Use Refresh status to try again.</p> : null}
       {payments.length ? <ul className="mt-4 divide-y divide-line">{payments.map(payment => <li key={payment.invoiceId} className="flex flex-wrap justify-between gap-2 py-3"><span>{new Date(payment.periodStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })} to {new Date(payment.periodEnd).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</span><span>₹{(payment.amount / 100).toLocaleString('en-IN')} · {payment.invoiceId}{payment.invoiceUrl ? <> · <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-indigo-700 dark:text-indigo-300 underline">View Razorpay invoice</a></> : null}</span></li>)}</ul> : !paymentHistoryError ? <p className="mt-4 text-muted">No verified recurring payments yet.</p> : null}
     </div> : null}
+    {creditPlan && payments.some(payment => payment.invoiceUrl) && <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
+      <h2 className="text-lg font-semibold">Subscription receipts</h2>
+      <ul className="mt-3 divide-y divide-line">
+        {payments.filter(payment => payment.invoiceUrl).map(payment => <li key={payment.invoiceId} className="py-2">
+          <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+            View receipt for {new Date(payment.periodStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+          </a>
+        </li>)}
+      </ul>
+    </section>}
   </section>;
 }
