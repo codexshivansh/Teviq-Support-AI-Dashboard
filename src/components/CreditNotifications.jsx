@@ -8,7 +8,12 @@ const labels = {
   credit_cycle_cap: 'Billing-cycle spending limit reached',
   credit_shortfall: 'An AI request needed more credits',
   credit_exhausted: 'Available AI credits exhausted',
-  credit_recharge_paid: 'Manual recharge verified'
+  credit_recharge_paid: 'Manual recharge verified',
+  credit_subscription_paid: 'Subscription payment verified',
+  credit_renewal_paid: 'Subscription renewal verified',
+  credit_trial_conversion: 'First subscription payment scheduled',
+  credit_subscription_payment_failed: 'Scheduled subscription payment failed',
+  credit_subscription_cancelled: 'Subscription AutoPay cancelled'
 };
 
 const button = 'rounded-xl border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50';
@@ -95,7 +100,7 @@ function NotificationPreferences({ brandId, revision, paidThrough }) {
       <form onSubmit={save} className="space-y-2">
         <p className="text-muted">Set email preferences for the workspace owner.</p>
         <fieldset disabled={saving} className="space-y-2">
-          {[['usage', 'Usage and spending alerts'], ['payments', 'Recharge confirmations']].map(([key, label]) =>
+          {[['usage', 'Usage and spending alerts'], ['payments', 'Recharge and subscription updates']].map(([key, label]) =>
             <label key={key} className="flex items-center gap-2">
               <input type="checkbox" className="size-4 accent-indigo-600" checked={preferences[key]} onChange={event => {
                 setFeedback(null);
@@ -116,7 +121,10 @@ function NotificationPreferences({ brandId, revision, paidThrough }) {
         <h4 className="font-medium">Recent alerts</h4>
         {loaded.events.length ? <ul className="mt-1 divide-y divide-line">
           {loaded.events.map(event => <li key={event.id} className="flex flex-wrap justify-between gap-1 py-2">
-            <span>{event.kind === 'credit_included_usage' ? `${event.threshold}% of included credits used` : labels[event.kind]}</span>
+            <div>
+              <span>{event.kind === 'credit_included_usage' ? `${event.threshold}% of included credits used` : labels[event.kind]}</span>
+              {event.scheduledAt && <p className="text-muted">Scheduled for {formatBillingDate(event.scheduledAt)}</p>}
+            </div>
             <time className="text-muted" dateTime={event.at}>{formatBillingDate(event.at)}</time>
           </li>)}
         </ul> : <p className="mt-1 text-muted">No credit alerts yet.</p>}

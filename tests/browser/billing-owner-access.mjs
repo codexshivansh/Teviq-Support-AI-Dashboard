@@ -788,7 +788,13 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
       } else {
         notificationReads++;
       }
-      const alerts = [{ id:"credit-threshold",kind:"credit_included_usage",threshold:75,at:startAt }];
+      const alerts = [
+        { id:"credit-threshold",kind:"credit_included_usage",threshold:75,at:startAt },
+        { id:"subscription-failed",kind:"credit_subscription_payment_failed",at:startAt },
+        { id:"subscription-renewed",kind:"credit_renewal_paid",at:startAt },
+        { id:"upcoming-trial-end",kind:"credit_trial_conversion",at:startAt,scheduledAt:"2026-12-23T18:00:00Z" },
+        { id:"subscription-cancelled",kind:"credit_subscription_cancelled",at:startAt }
+      ];
       if (captured) alerts.unshift({ id:"recharge-confirmation",kind:"credit_recharge_paid",threshold:null,at:startAt });
       return route.fulfill({ json:{ notifications:{ ...notificationPreferences, events:alerts } } });
     }
@@ -903,9 +909,13 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   assert.equal(notificationReads,0);
   await panel.getByText("Credit notifications", { exact:true }).click();
   const usageAlerts = panel.getByRole("checkbox", { name:"Usage and spending alerts", exact:true });
-  const paymentAlerts = panel.getByRole("checkbox", { name:"Recharge confirmations", exact:true });
+  const paymentAlerts = panel.getByRole("checkbox", { name:"Recharge and subscription updates", exact:true });
   await usageAlerts.waitFor();
   await panel.getByText("75% of included credits used", { exact:true }).waitFor();
+  await panel.getByText("Scheduled subscription payment failed", { exact:true }).waitFor();
+  await panel.getByText("Subscription renewal verified", { exact:true }).waitFor();
+  await panel.getByText(/Scheduled for 23 Dec 2026, 11:30 pm IST/i).waitFor();
+  await panel.getByText("Subscription AutoPay cancelled", { exact:true }).waitFor();
   assert.equal(await usageAlerts.isChecked(),true);
   assert.equal(await paymentAlerts.isChecked(),true);
   await usageAlerts.uncheck();
