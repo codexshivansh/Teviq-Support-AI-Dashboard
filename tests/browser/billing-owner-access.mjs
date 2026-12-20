@@ -701,6 +701,8 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   const firstSpendingResponse = Promise.withResolvers();
   const usageRanges = [];
   const checkoutPosts = [];
+  const capWrites = [];
+  const firstCapSave = Promise.withResolvers();
   const until = new Date(Date.now() + 86400000).toISOString();
   const startAt = new Date(Date.now() - 86400000).toISOString();
   const singlePlan = { id: "credit-subscription-inr-v1", name: "Teviq", amount_paise: 99900,
@@ -732,6 +734,23 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
       manualRechargeAvailable: true,
       billingHistory: captured ? [{ occurred_at: startAt, kind: "recharge", credits: "500", amount_paise: "11741", status: "paid" }] : []
     } } });
+    if (path.endsWith("/spending-caps")) {
+      if (route.request().method() === "GET") {
+        return route.fulfill({ json: { spendingCaps: {
+          daily_cap_subpaise: null, cycle_cap_subpaise: 125000000, business_timezone: "Asia/Kolkata"
+        } } });
+      }
+      const body = route.request().postDataJSON();
+      capWrites.push(body);
+      if (capWrites.length === 1) {
+        await firstCapSave.promise;
+        return route.fulfill({ status: 503 });
+      }
+      return route.fulfill({ json: { spendingCaps: {
+        daily_cap_subpaise: body.dailyCapSubpaise, cycle_cap_subpaise: body.cycleCapSubpaise,
+        business_timezone: body.businessTimezone
+      } } });
+    }
     if (path.endsWith("/credit-spending")) {
       if (++spendingRequests === 1) {
         await firstSpendingResponse.promise;
@@ -801,6 +820,30 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   assert.equal(usageRanges.length, 2);
   assert.notEqual(usageRanges[0], usageRanges[1]);
 
+  await panel.getByText("Purchased-credit spending limits", { exact: true }).click();
+  const daily = panel.getByLabel("Daily limit (₹)", { exact: true });
+  const cycle = panel.getByLabel("Billing-cycle limit (₹)", { exact: true });
+  const saveLimits = panel.getByRole("button", { name: "Save spending limits" });
+  await daily.waitFor();
+  assert.equal(await cycle.inputValue(), "125");
+  assert.equal(await saveLimits.isDisabled(), true);
+  await daily.fill("0.1234567");
+  await saveLimits.click();
+  await panel.getByRole("alert").getByText("Enter a non-negative amount with up to six decimal places.").waitFor();
+  assert.deepEqual(capWrites, []);
+  await daily.fill("0");
+  await cycle.fill("");
+  await saveLimits.click();
+  await panel.getByRole("button", { name: "Saving…" }).waitFor();
+  firstCapSave.resolve();
+  await panel.getByRole("alert").getByText("Could not save limits. Check your changes and try again.").waitFor();
+  assert.equal(await daily.inputValue(), "0");
+  await saveLimits.click();
+  await panel.getByRole("status").getByText("Limits saved. They apply to new AI requests.").waitFor();
+  const expectedCaps = { dailyCapSubpaise: 0, cycleCapSubpaise: null, businessTimezone: "Asia/Kolkata" };
+  assert.deepEqual(capWrites, [expectedCaps, expectedCaps]);
+  assert.equal(await saveLimits.isDisabled(), true);
+
   await panel.getByRole("button", { name: "Choose credits" }).click();
   await panel.getByRole("button", { name: "500 · ₹117.41", exact: true }).click();
   await panel.getByRole("button", { name: "Review total" }).click();
@@ -811,6 +854,8 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   await panel.getByText("500-credit recharge", { exact: true }).waitFor();
   await spending.getByRole("row", { name: "Total ₹1,116.41 ₹25" }).waitFor();
   assert.equal(spendingRequests, 3);
+  assert.equal(await daily.inputValue(), "0");
+  assert.equal(await cycle.inputValue(), "");
   assert.deepEqual(checkoutPosts, [{
     credits: 500, expectedPriceVersion: quote.priceVersion, expectedTotalPaise: 11741, expectedTaxBps: 1800
   }]);

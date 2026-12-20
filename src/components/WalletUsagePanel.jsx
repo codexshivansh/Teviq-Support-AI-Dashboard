@@ -5,6 +5,7 @@ import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
 import { formatWalletCredit as money } from '../lib/formatWalletCredit';
+import { formatSpendingCap, parseSpendingCap } from '../lib/spendingCaps';
 import { WalletAutoTopupPanel } from './WalletAutoTopupPanel';
 
 function tokens(value) { return new Intl.NumberFormat('en-IN').format(BigInt(value || '0')); }
@@ -14,21 +15,6 @@ function localDay(value) {
   return `${byType.year}-${byType.month}-${byType.day}`;
 }
 function date(value) { return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }); }
-function decimal(subpaise) {
-  if (subpaise === null) return '';
-  const value = BigInt(subpaise);
-  const fraction = (value % 1000000n).toString().padStart(6, '0').replace(/0+$/, '');
-  return `${value / 1000000n}${fraction ? `.${fraction}` : ''}`;
-}
-function parseCap(text) {
-  const value = text.trim();
-  if (!value) return null;
-  if (!/^\d+(?:\.\d{1,6})?$/.test(value)) throw new Error('Enter a non-negative amount with up to six decimal places.');
-  const [whole, fraction = ''] = value.split('.');
-  const subpaise = BigInt(whole) * 1000000n + BigInt(fraction.padEnd(6, '0'));
-  if (subpaise > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('This spending limit is too large.');
-  return Number(subpaise);
-}
 
 const usageMessages = {
   50: 'Half your included tokens have been used.',
@@ -72,8 +58,8 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
     api.walletSummary(brandId).then(({ wallet: result }) => {
       if (active) {
         setWallet(result);
-        setDailyCap(decimal(result.spendingCaps.dailyCapSubpaise));
-        setCycleCap(decimal(result.spendingCaps.cycleCapSubpaise));
+        setDailyCap(formatSpendingCap(result.spendingCaps.dailyCapSubpaise));
+        setCycleCap(formatSpendingCap(result.spendingCaps.cycleCapSubpaise));
         setTimezone(result.spendingCaps.businessTimezone);
       }
     }).catch(() => {
@@ -99,8 +85,8 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
     event.preventDefault();
     setCapMessage('');
     try {
-      const dailyCapSubpaise = parseCap(dailyCap);
-      const cycleCapSubpaise = parseCap(cycleCap);
+      const dailyCapSubpaise = parseSpendingCap(dailyCap);
+      const cycleCapSubpaise = parseSpendingCap(cycleCap);
       new Intl.DateTimeFormat('en', { timeZone: timezone });
       setSaving(true);
       await api.updateSpendingCaps(brandId, { dailyCapSubpaise, cycleCapSubpaise,

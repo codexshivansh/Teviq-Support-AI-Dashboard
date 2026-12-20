@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../services/api';
 import { formatBillingDate, formatRupees } from '../lib/creditPresentation';
+import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 
 const categories = [
   ['subscription', 'Monthly subscription'],
@@ -14,13 +15,13 @@ export function CreditCycleSpending({ brandId, revision }) {
   const [report, setReport] = useState({ status: 'loading' });
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = startWorkspaceAccessCheck(() => setReport({ status: 'failed' }));
     setReport({ status: 'loading' });
     api.creditSpending(brandId, { signal: controller.signal }).then(({ spending }) => {
       if (!controller.signal.aborted) setReport({ status: 'ready', period: spending.period });
     }).catch(() => {
       if (!controller.signal.aborted) setReport({ status: 'failed' });
-    });
+    }).finally(controller.finish);
     return () => controller.abort();
   }, [brandId, revision, attempt]);
 

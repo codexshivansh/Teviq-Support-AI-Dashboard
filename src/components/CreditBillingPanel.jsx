@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../lib/creditPresentation';
 import { CreditRecharge } from './CreditRecharge';
 import { CreditCycleSpending } from './CreditCycleSpending';
+import { CreditSpendingLimits } from './CreditSpendingLimits';
 
 const button = 'rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const channels = [['website', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']];
@@ -96,6 +97,7 @@ export function CreditBillingPanel({ brandId }) {
       pendingRechargeId={balance?.pendingRechargeId} onUpdate={refresh} />
     {balance && <p className="text-sm text-muted"><strong className="font-medium text-ink">Auto Recharge</strong> · Unavailable for this plan</p>}
     <CreditCycleSpending brandId={brandId} revision={revision} />
+    <CreditSpendingLimits brandId={brandId} />
     <section aria-labelledby="credit-usage-heading" className="rounded-2xl border border-line p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>

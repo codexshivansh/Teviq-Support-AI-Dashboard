@@ -437,7 +437,14 @@ export const api = {
     return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/registrations/${encodeURIComponent(consentId)}/${encodeURIComponent(action)}`,
       { requiresAuth: true, method: 'POST', signal });
   },
-  updateSpendingCaps(brandId, payload) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, method: 'PUT', body: JSON.stringify(payload) }); },
+  spendingCaps(brandId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, { requiresAuth: true, signal, cache: 'no-store' });
+  },
+  updateSpendingCaps(brandId, payload, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/spending-caps`, {
+      requiresAuth: true, method: 'PUT', signal, body: JSON.stringify(payload)
+    });
+  },
   planChangeQuote(brandId, targetPlanId) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/plan-change-quote?targetPlanId=${encodeURIComponent(targetPlanId)}`, { requiresAuth: true }); },
   paidUpgradeStatus(brandId, { signal } = {}) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/paid-upgrade`, {
