@@ -136,6 +136,7 @@ function FinancialEvidence({ evidence, mandate }) {
 
 const RENEWAL_REVIEW_SOURCES = {
   renewal_after_cancellation: 'Renewal charge at the cancellation boundary',
+  same_plan_renewal: 'Charge review for a replacement AutoPay mandate',
   subscription_reactivation: 'Paid reactivation',
   scheduled_downgrade: 'Scheduled downgrade'
 };
