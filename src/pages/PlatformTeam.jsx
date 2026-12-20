@@ -517,6 +517,37 @@ function formatLedgerPaise(paise) {
   return rupees.format(`${negative ? "-" : ""}${digits.slice(0, -2)}.${digits.slice(-2)}`);
 }
 
+const usdCost = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", maximumFractionDigits: 12
+});
+
+function formatPicoUsd(value) {
+  const digits = value.padStart(13, "0");
+  return usdCost.format(`${digits.slice(0, -12)}.${digits.slice(-12)}`);
+}
+
+function GroqListCost({ estimate }) {
+  const { totalRequests, pricedRequests, rangedRequests, unpricedRequests,
+    zeroTokenRequests, lowerPicoUsd, upperPicoUsd } = estimate;
+  return <section aria-labelledby="groq-list-cost-title" className="space-y-1 border-t border-line pt-3">
+    <h3 id="groq-list-cost-title" className="text-sm font-semibold text-ink">Groq cost estimate · Last 30 days</h3>
+    {pricedRequests > 0 && <p className="text-lg font-semibold text-ink">
+      {formatPicoUsd(lowerPicoUsd)}{rangedRequests > 0 && ` – ${formatPicoUsd(upperPicoUsd)}`}
+    </p>}
+    {totalRequests === 0 && <p className="text-sm text-muted">No funded requests in this period.</p>}
+    {unpricedRequests > 0 && <p className="text-sm text-muted">
+      {unpricedRequests} {unpricedRequests === 1 ? "request lacks" : "requests lack"} usage or rate evidence and {unpricedRequests === 1 ? "is" : "are"} excluded.
+    </p>}
+    {zeroTokenRequests > 0 && <p className="text-sm text-muted">
+      {zeroTokenRequests} {zeroTokenRequests === 1 ? "request recorded" : "requests recorded"} zero tokens.
+    </p>}
+    {pricedRequests > 0 && <p className="text-xs text-muted">
+      {pricedRequests} {pricedRequests === 1 ? "funded request priced" : "funded requests priced"} at public Groq on-demand rates.
+      {rangedRequests > 0 && " The range accounts for missing cached-token counts."}
+    </p>}
+  </section>;
+}
+
 function SubscriptionPortfolio() {
   const [open, setOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -576,6 +607,7 @@ function SubscriptionPortfolio() {
             <dt>{label}</dt><dd className="break-words font-semibold text-ink">{formatLedgerPaise(summary[key])}</dd>
           </div>)}
         </dl>
+        {summary.groqListCost && <GroqListCost estimate={summary.groqListCost} />}
       </>}
       {(summary || error) && <Button variant="secondary" onClick={() => {
         setState({ loading: true });
