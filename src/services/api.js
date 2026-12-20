@@ -399,6 +399,17 @@ export const api = {
   creditSpending(brandId, { signal } = {}) {
     return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-spending`, { requiresAuth: true, signal, cache: 'no-store' });
   },
+  creditBillingHistory(brandId, { cursor, signal } = {}) {
+    const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-history${query}`, {
+      requiresAuth: true, signal, cache: 'no-store'
+    });
+  },
+  creditInvoice(brandId, invoiceId, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-history/invoices/${encodeURIComponent(invoiceId)}`, {
+      requiresAuth: true, signal, cache: 'no-store'
+    });
+  },
   creditOffer() { return request('/api/billing/credit-offer', { requiresAuth: true }); },
   creditRechargeQuote(credits) {
     return request(`/api/billing/credit-offer/recharge-quote?credits=${encodeURIComponent(credits)}`, { requiresAuth: true });

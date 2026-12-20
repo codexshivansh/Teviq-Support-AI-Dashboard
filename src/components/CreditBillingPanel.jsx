@@ -1,16 +1,16 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../services/api';
-import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../lib/creditPresentation';
+import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, groupCreditUsage } from '../lib/creditPresentation';
 import { CreditRecharge } from './CreditRecharge';
 import { CreditCycleSpending } from './CreditCycleSpending';
+import { CreditBillingHistory } from './CreditBillingHistory';
 import { CreditSpendingLimits } from './CreditSpendingLimits';
 
 const button = 'rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50';
 const channels = [['website', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']];
-const paymentStatus = { paid: 'Paid', pending: 'Pending', refunded: 'Refunded', review: 'Under review' };
 const month = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-export function CreditBillingPanel({ brandId }) {
+export function CreditBillingPanel({ brandId, paidThrough }) {
   const rangeId = useId();
   const intervalId = useId();
   const [snapshot, setSnapshot] = useState({ data: null, status: 'loading' });
@@ -151,14 +151,6 @@ export function CreditBillingPanel({ brandId }) {
         </details> : <p className="mt-3 text-sm text-muted">No settled usage in this period.</p>}
       </>}
     </section>
-    {balance && <section aria-labelledby="credit-history-heading" className="rounded-2xl border border-line p-4 sm:p-5">
-      <h3 id="credit-history-heading" className="font-semibold">Billing history</h3>
-      {balance.billingHistory.length === 0 ? <p className="mt-2 text-sm text-muted">No payments yet.</p>
-        : <ul className="mt-2 divide-y divide-line">{balance.billingHistory.map((row, index) => <li key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
-          <span><span>{row.kind === 'recharge' ? `${formatCredits(row.credits)}-credit recharge` : 'Monthly subscription'}</span>
-            <time className="block text-muted" dateTime={row.occurred_at}>{formatBillingDate(row.occurred_at)}</time></span>
-          <span className="text-right"><strong>{formatRupees(row.amount_paise)}</strong><span className="block text-muted">{paymentStatus[row.status]}</span></span>
-        </li>)}</ul>}
-    </section>}
+    <CreditBillingHistory brandId={brandId} revision={revision} paidThrough={paidThrough} />
   </section>;
 }

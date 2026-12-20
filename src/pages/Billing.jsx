@@ -168,6 +168,7 @@ function TrialBilling({ brandId }) {
   const busy = requestPending || authorizationOpen;
   const statusReady = statusLoad === 'ready';
   const catalogReady = catalogLoad === 'ready';
+  const creditPlan = subscription?.planId === 'credit-subscription-inr-v1';
   const checkoutLifecycle = useCheckoutLifecycle(brandId);
   const initialRenewalRead = useRef(null);
 
@@ -224,20 +225,26 @@ function TrialBilling({ brandId }) {
   }, [brandId, selected, catalogRevision]);
 
   useEffect(() => {
-    let active = true;
     const request = new AbortController();
     initialRenewalRead.current = request;
-    api.subscriptionPayments(brandId).then(history => {
-      if (active) setPayments(history.payments || []);
-    }).catch(error => { if (active) handlePaymentHistoryError(error); });
     api.subscriptionRenewalStatus(brandId, { signal: request.signal }).then(status => {
       if (!request.signal.aborted) applyRenewalStatus(status);
     }).catch(() => {});
-    return () => {
-      active = false;
-      request.abort();
-    };
-  }, [brandId, handlePaymentHistoryError, applyRenewalStatus]);
+    return () => request.abort();
+  }, [brandId, applyRenewalStatus]);
+
+  const legacySubscriptionId = creditPlan ? null : subscription?.id;
+  useEffect(() => {
+    if (!legacySubscriptionId) return;
+    const request = startWorkspaceAccessCheck(() => setPaymentHistoryError(true));
+    api.subscriptionPayments(brandId, { signal: request.signal }).then(history => {
+      if (!request.signal.aborted) {
+        setPayments(history.payments || []);
+        setPaymentHistoryError(false);
+      }
+    }).catch(error => { if (!request.signal.aborted) handlePaymentHistoryError(error); }).finally(request.finish);
+    return () => request.abort();
+  }, [brandId, legacySubscriptionId, handlePaymentHistoryError]);
 
   async function openAuthorization(scope, current, keyId) {
     setMessage('Opening Razorpay checkout…');
@@ -337,7 +344,7 @@ function TrialBilling({ brandId }) {
       if (!scope.active) return;
       setSubscription(result.subscription);
       if (action === 'restart') setReviewRestart(false);
-      if (action === 'refresh') {
+      if (action === 'refresh' && result.subscription?.planId !== 'credit-subscription-inr-v1') {
         try {
           const history = await api.subscriptionPayments(brandId, { signal: AbortSignal.timeout(10000) });
           if (!scope.active) return;
@@ -510,7 +517,6 @@ function TrialBilling({ brandId }) {
   const expiredCheckoutAvailable = Boolean(!renewal && reactivationConsentVersion && (usedTrialCheckout || expiredPaidCheckout) &&
     (resumingAutoPay || subscription?.status === 'completed'));
   const immediateRenewal = Boolean(renewal?.immediateCharge || expiredCheckoutAvailable);
-  const creditPlan = subscription?.planId === 'credit-subscription-inr-v1';
   const downgradeOptions = creditPlan ? [] : scheduledDowngradeOptions(subscription, renewal, plans,
     downgradeConsentVersion, Date.now(), activeDowngradeConsentVersion);
   const activeDowngrade = Boolean(renewal?.activeDowngrade ||
@@ -639,7 +645,7 @@ function TrialBilling({ brandId }) {
     {(expiredPaidCheckout || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
       <WorkspaceRetention key={`${subscription.id}:${subscription.paidUntil || trialEndAt}:${subscription.cancelled}:${subscription.cancelRequested}`}
         brandId={brandId} subscription={subscription} />}
-    {creditPlan ? <CreditBillingPanel key={brandId} brandId={brandId} />
+    {creditPlan ? <CreditBillingPanel key={brandId} brandId={brandId} paidThrough={subscription.paidUntil} />
       : (subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
       key={`${brandId}:${subscription.planId}:${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
@@ -804,15 +810,5 @@ function TrialBilling({ brandId }) {
       {paymentHistoryError ? <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-300">Payment history could not be refreshed. Use Refresh status to try again.</p> : null}
       {payments.length ? <ul className="mt-4 divide-y divide-line">{payments.map(payment => <li key={payment.invoiceId} className="flex flex-wrap justify-between gap-2 py-3"><span>{new Date(payment.periodStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })} to {new Date(payment.periodEnd).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</span><span>₹{(payment.amount / 100).toLocaleString('en-IN')} · {payment.invoiceId}{payment.invoiceUrl ? <> · <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-indigo-700 dark:text-indigo-300 underline">View Razorpay invoice</a></> : null}</span></li>)}</ul> : !paymentHistoryError ? <p className="mt-4 text-muted">No verified recurring payments yet.</p> : null}
     </div> : null}
-    {creditPlan && payments.some(payment => payment.invoiceUrl) && <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
-      <h2 className="text-lg font-semibold">Subscription receipts</h2>
-      <ul className="mt-3 divide-y divide-line">
-        {payments.filter(payment => payment.invoiceUrl).map(payment => <li key={payment.invoiceId} className="py-2">
-          <a href={payment.invoiceUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-            View receipt for {new Date(payment.periodStart).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
-          </a>
-        </li>)}
-      </ul>
-    </section>}
   </section>;
 }

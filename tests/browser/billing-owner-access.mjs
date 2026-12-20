@@ -698,6 +698,10 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   let captured = false;
   let realCheckoutRequests = 0;
   let spendingRequests = 0;
+  let legacyPaymentReads = 0;
+  const historyRequests = [];
+  const invoiceRequests = [];
+  const invoiceUrl = "https://rzp.io/i/VerifiedFixture";
   const firstSpendingResponse = Promise.withResolvers();
   const usageRanges = [];
   const checkoutPosts = [];
@@ -725,14 +729,37 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
       id: "fixture", planId: singlePlan.id, amount: 99900, status: "active", paidUntil: until,
       accessStartedAt: startAt, cancelled: false, cancelRequested: false
     } } });
-    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/payments")) {
+      legacyPaymentReads++;
+      return route.fulfill({ json: { payments: [] } });
+    }
+    if (path.endsWith("/credit-history")) {
+      const cursor = requestUrl.searchParams.get("cursor");
+      historyRequests.push(cursor);
+      const base = { occurredAt: startAt, currency: "INR", invoiceId: null, periodStart: null, periodEnd: null,
+        credits: null, netMinor: null, taxMinor: null, underReview: false };
+      const subscription = { ...base, id: "subscription:inv_Fixture", kind: "subscription", status: "paid",
+        amountMinor: "99900", invoiceId: "inv_Fixture", periodStart: startAt, periodEnd: until };
+      const recharge = { ...base, id: "manual:fixture", kind: "manual_recharge", status: "paid",
+        credits: "500", netMinor: "9950", taxMinor: "1791", amountMinor: "11741" };
+      const refund = { ...base, id: "manual_refund:fixture", kind: "uncredited_recharge_refund",
+        status: "refunded", amountMinor: "2000" };
+      const automatic = { ...base, id: "auto:fixture", kind: "auto_recharge", status: "paid", amountMinor: "11800" };
+      return route.fulfill({ json: cursor === "olderFixture"
+        ? { entries: [automatic], next: null }
+        : { entries: captured ? [recharge, subscription, refund] : [subscription, refund], next: "olderFixture" } });
+    }
+    if (path.endsWith("/credit-history/invoices/inv_Fixture")) {
+      invoiceRequests.push(path);
+      if (invoiceRequests.length === 1) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { url: invoiceUrl } });
+    }
     if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
     if (path.endsWith("/credit-balance")) return route.fulfill({ json: { balance: {
       mode: "paid", totalAvailableCredits: captured ? "1250.501" : "750.501", paidThrough: until, reservedCredits: "0.1",
       includedCredits: { allowance: "1000", used: "250.499", reserved: "0.1", available: "749.401", purchasedUsed: "1.234" },
       purchasedCredits: { available: captured ? "501.1" : "1.1", reserved: "0", retained: "0", onHold: "0" },
-      manualRechargeAvailable: true,
-      billingHistory: captured ? [{ occurred_at: startAt, kind: "recharge", credits: "500", amount_paise: "11741", status: "paid" }] : []
+      manualRechargeAvailable: true
     } } });
     if (path.endsWith("/spending-caps")) {
       if (route.request().method() === "GET") {
@@ -800,6 +827,21 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   await spending.getByRole("button", { name: "Retry spending summary" }).click();
   await spending.getByRole("row", { name: "Total ₹999 ₹25" }).waitFor();
   await spending.getByText("Includes ₹20 refunded before credits were added.").waitFor();
+  const history = panel.getByRole("region", { name: "Billing history", exact: true });
+  await history.getByText("Monthly subscription", { exact:true }).waitFor();
+  await history.getByText("−₹20", { exact:true }).waitFor();
+  assert.equal(invoiceRequests.length,0);
+  const checkInvoice = history.getByRole("button", { name:"Find Razorpay invoice" });
+  await checkInvoice.click();
+  await history.getByRole("alert").getByText("Could not check the invoice. Try again.").waitFor();
+  await checkInvoice.click();
+  const invoiceLink = history.getByRole("link", { name:"Open Razorpay invoice" });
+  assert.equal(await invoiceLink.getAttribute("href"), invoiceUrl);
+  assert.equal(await invoiceLink.getAttribute("rel"), "noopener noreferrer");
+  await history.getByRole("button", { name:"Load older activity" }).click();
+  await history.getByText("Automatic recharge", { exact:true }).waitFor();
+  assert.deepEqual(historyRequests, [null, "olderFixture"]);
+  assert.equal(legacyPaymentReads, 0);
   await panel.getByText("750.501", { exact: true }).waitFor();
   await panel.getByText("About 75–150 conversations", { exact: false }).waitFor();
   assert.equal(await panel.getByRole("progressbar").getAttribute("value"), "25.04");
@@ -851,7 +893,8 @@ test("single-plan mobile billing displays usage and cycle spending and verifies 
   assert.equal(checkoutPosts.length, 0);
   await panel.getByRole("button", { name: "Continue to Razorpay test checkout" }).click();
   await panel.getByText("1,250.501", { exact: true }).waitFor();
-  await panel.getByText("500-credit recharge", { exact: true }).waitFor();
+  await history.getByText("500-credit recharge", { exact: true }).waitFor();
+  await history.getByText("₹99.50 subtotal · ₹17.91 tax", { exact:true }).waitFor();
   await spending.getByRole("row", { name: "Total ₹1,116.41 ₹25" }).waitFor();
   assert.equal(spendingRequests, 3);
   assert.equal(await daily.inputValue(), "0");
