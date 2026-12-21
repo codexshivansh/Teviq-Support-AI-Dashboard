@@ -1,8 +1,53 @@
 import { useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { creditUnits, formatCredits, formatCreditUnits, groupCreditUsage } from '../lib/creditPresentation';
 
 const channels = [['website', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']];
 const month = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+function DailyCreditHistory({ history, daily }) {
+  const id = useId();
+  const [openDay, setOpenDay] = useState(null);
+  const totals = new Map(daily.map(row => [row.day, row.credits]));
+  const byDay = new Map();
+  for (const row of history) {
+    if (!byDay.has(row.day)) byDay.set(row.day, []);
+    byDay.get(row.day).push(row);
+  }
+
+  return <>
+    <p className="mt-2 text-sm text-muted">Dates use IST. A conversation that continues past midnight can appear on both days.</p>
+    <ul className="mt-2 divide-y divide-line text-sm">
+      {Array.from(byDay, ([day, rows]) => {
+        const expanded = day === openDay;
+        return <li key={day}>
+          <button type="button" aria-label={`${day}, ${formatCredits(totals.get(day) ?? '0')} credits`}
+            aria-expanded={expanded} aria-controls={`${id}-${day}`}
+            className="flex w-full flex-wrap justify-between gap-x-3 py-3 text-left font-medium"
+            onClick={() => setOpenDay(expanded ? null : day)}>
+            <span className="flex items-center gap-2">
+              <ChevronDown size={15} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />
+              <time dateTime={day}>{day}</time>
+            </span><span>{formatCredits(totals.get(day) ?? '0')} credits</span>
+          </button>
+          <ul id={`${id}-${day}`} hidden={!expanded} className="space-y-2 pb-3">
+            {expanded && rows.map(row => <li key={row.channel} className="rounded-lg border border-line p-3">
+              <div className="flex flex-wrap justify-between gap-x-3 font-semibold">
+                <span>{channels.find(([key]) => key === row.channel)?.[1]}</span><span>{formatCredits(row.credits)} credits</span>
+              </div>
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-muted sm:grid-cols-4">
+                <div><dt>AI conversations</dt><dd className="font-medium text-ink">{row.aiConversations.toLocaleString('en-IN')}</dd></div>
+                <div><dt>Conversations with team replies</dt><dd className="font-medium text-ink">{row.humanConversations.toLocaleString('en-IN')}</dd></div>
+                <div><dt>AI replies</dt><dd className="font-medium text-ink">{row.aiReplies.toLocaleString('en-IN')}</dd></div>
+                <div><dt>Team replies</dt><dd className="font-medium text-ink">{row.humanReplies.toLocaleString('en-IN')}</dd></div>
+              </dl>
+            </li>)}
+          </ul>
+        </li>;
+      })}
+    </ul>
+  </>;
+}
 
 export function CreditUsageReport({ report, range, onRange, onRetry }) {
   const headingId = useId();
@@ -51,7 +96,7 @@ export function CreditUsageReport({ report, range, onRange, onRetry }) {
           <dt className="text-sm text-muted">{label}</dt><dd className="font-semibold">{formatCredits(usage.channels[id])} credits</dd>
         </div>)}
       </dl>
-      {usage.daily.length > 0 ? <details className="mt-4">
+      {usage.daily.length > 0 || usage.dailyChannels?.length > 0 ? <details className="mt-4">
         <summary className="cursor-pointer text-sm font-semibold">Usage history</summary>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor={intervalId}>Group by</label>
@@ -60,11 +105,15 @@ export function CreditUsageReport({ report, range, onRange, onRetry }) {
             <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
           </select>
         </div>
-        <ul className="mt-2 divide-y divide-line text-sm">{groupCreditUsage(usage.daily, interval).map(row => <li key={row.start} className="flex justify-between gap-3 py-2">
-          <time dateTime={interval === 'month' ? row.start.slice(0, 7) : row.start}>
-            {interval === 'month' ? month.format(new Date(`${row.start}T00:00:00Z`)) : interval === 'week' ? `Week of ${row.start}` : row.start}
-          </time><span>{formatCreditUnits(row.units)} credits</span>
-        </li>)}</ul>
+        {interval === 'day' && usage.dailyChannels?.length > 0
+          ? <DailyCreditHistory history={usage.dailyChannels} daily={usage.daily} />
+          : usage.daily.length > 0
+            ? <ul className="mt-2 divide-y divide-line text-sm">{groupCreditUsage(usage.daily, interval).map(row => <li key={row.start} className="flex justify-between gap-3 py-2">
+              <time dateTime={interval === 'month' ? row.start.slice(0, 7) : row.start}>
+                {interval === 'month' ? month.format(new Date(`${row.start}T00:00:00Z`)) : interval === 'week' ? `Week of ${row.start}` : row.start}
+              </time><span>{formatCreditUnits(row.units)} credits</span>
+            </li>)}</ul>
+            : <p className="mt-2 text-sm text-muted">No settled credit usage in this period.</p>}
       </details> : <p className="mt-3 text-sm text-muted">No settled usage in this period.</p>}
     </>}
   </section>;

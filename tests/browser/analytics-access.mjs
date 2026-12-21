@@ -56,13 +56,20 @@ test("delegated Analytics shows ledger-backed credit usage and clears it after r
       const to = url.searchParams.get("to");
       const days = 1 + (Date.parse(to) - Date.parse(from)) / 86400000;
       ranges.push(days);
+      const manualOnlyDay = new Date(Date.parse(to) - 86400000).toISOString().slice(0, 10);
+      const dailyChannels = days === 7 ? [
+        { day: manualOnlyDay, channel: "instagram", credits: "0", aiConversations: 0, humanConversations: 1,
+          aiReplies: 0, humanReplies: 2 },
+        { day: to, channel: "whatsapp", credits: "3.2", aiConversations: 2, humanConversations: 1,
+          aiReplies: 3, humanReplies: 1 }
+      ] : undefined;
       return route.fulfill({ json: { usage: {
         from, to, consumedCredits: days === 7 ? "3.2" : "11.6", completedRequests: 14, pendingRequests: 1,
         channels: days === 7 ? { website: "0", whatsapp: "3.2", instagram: "0" }
           : { website: "7.4", whatsapp: "3.2", instagram: "1" },
         conversations: { ai: 10, human: 2, aiReplies: 11, humanReplies: 3, averageCredits: "1.12",
           playgroundCredits: "0.2", otherCredits: "0.2" },
-        daily: [{ day: to, credits: days === 7 ? "3.2" : "11.6" }]
+        daily: [{ day: to, credits: days === 7 ? "3.2" : "11.6" }], dailyChannels
       } } });
     }
     return route.fulfill({ status: 404 });
@@ -77,6 +84,20 @@ test("delegated Analytics shows ledger-backed credit usage and clears it after r
   await report.getByText("3.2 credits used", { exact: true }).waitFor();
   assert.deepEqual(ranges, [30, 7]);
   await report.getByText("Usage history", { exact: true }).click();
+  const manualDay = report.getByRole("button", { name: /\d{4}-\d{2}-\d{2}, 0 credits/ });
+  const settledDay = report.getByRole("button", { name: /\d{4}-\d{2}-\d{2}, 3\.2 credits/ });
+  assert.equal(await manualDay.getAttribute("aria-expanded"), "false");
+  await manualDay.press("Enter");
+  const manualDetails = report.locator(`[id="${await manualDay.getAttribute("aria-controls")}"]`);
+  await manualDetails.getByText("Instagram", { exact: true }).waitFor();
+  await manualDetails.getByText("Team replies", { exact: true }).waitFor();
+  await manualDetails.getByText("2", { exact: true }).waitFor();
+  await settledDay.press("Enter");
+  await manualDetails.waitFor({ state: "hidden" });
+  const settledDetails = report.locator(`[id="${await settledDay.getAttribute("aria-controls")}"]`);
+  await settledDetails.getByText("WhatsApp", { exact: true }).waitFor();
+  await settledDetails.getByText("3.2 credits", { exact: true }).waitFor();
+  assert.ok(await report.evaluate(node => node.scrollWidth <= node.clientWidth));
   await report.getByLabel("Group by").selectOption("week");
   await report.getByText(/^Week of /).waitFor();
   assert.ok(await report.evaluate(node => node.scrollWidth <= node.clientWidth));
