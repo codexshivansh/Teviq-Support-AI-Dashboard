@@ -281,6 +281,7 @@ export default function App() {
     return (
       <Suspense fallback={<WorkspaceLoading fullScreen />}>
         <Onboarding
+          showRegionalPricingPreview={teamMode && import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED === "true"}
           metadata={publicMetadata}
           refreshUser={auth.refreshUser}
           onNavigate={navigate}

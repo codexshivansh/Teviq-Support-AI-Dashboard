@@ -12,6 +12,7 @@ import {
 import { motion } from "framer-motion";
 import { Button } from "./Button";
 import { Card } from "./Card";
+import { RegionalCreditPricingPreview } from "./RegionalCreditPricingPreview";
 import { ErrorState, LoadingState } from "./States";
 import { api } from "../services/api";
 
@@ -440,7 +441,7 @@ function WidgetStep({ brandId, onComplete, completing }) {
   );
 }
 
-export function OnboardingWizard({ metadata, onComplete, onNavigate, refreshUser }) {
+export function OnboardingWizard({ metadata, onComplete, onNavigate, refreshUser, showRegionalPricingPreview }) {
   const [step, setStep] = useState(readStoredStep);
   const [form, setForm] = useState({
     brandName: metadata?.brand_name || "",
@@ -533,6 +534,7 @@ export function OnboardingWizard({ metadata, onComplete, onNavigate, refreshUser
           onChange={(updates) => setForm((current) => ({ ...current, ...updates }))}
           onSubmit={submitBrandSetup}
         />
+        {showRegionalPricingPreview && <div className="mt-6"><RegionalCreditPricingPreview /></div>}
       </StepShell>
     );
   }
