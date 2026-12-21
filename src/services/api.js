@@ -454,6 +454,11 @@ export const api = {
         expectedTotalPaise: quote.totalMinor, expectedTaxBps: quote.taxBps })
     });
   },
+  creditRechargeCheckout(brandId, rechargeId) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-recharges/${encodeURIComponent(rechargeId)}/checkout`, {
+      requiresAuth: true, cache: 'no-store'
+    });
+  },
   walletAnalytics(brandId, from, to) { return request(`/api/wallet/${encodeURIComponent(brandId)}/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { requiresAuth: true }); },
   walletRechargeQuote(brandId, netPaise) { return request(`/api/wallet/${encodeURIComponent(brandId)}/quote?netPaise=${encodeURIComponent(netPaise)}`, { requiresAuth: true }); },
   createWalletRecharge(brandId, quote) {

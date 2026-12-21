@@ -44,6 +44,87 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("a pending credit recharge after reload resumes only its reviewed unpaid order", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.addInitScript(() => {
+    window.Razorpay = class {
+      constructor(options) { window.rechargeCheckout = options; }
+      open() { window.rechargeOpens = (window.rechargeOpens || 0) + 1; }
+    };
+  });
+  const order = {
+    id: "22c5d9b1-8ebb-4a60-b839-27d8d2caeedf", status: "order_created", orderId: "order_FixtureCredits",
+    credits: 500, priceVersion: "credit-recharge-inr-test-v1", netPaise: 9950, taxPaise: 1791, totalPaise: 11741, currency: "INR"
+  };
+  const until = new Date(Date.now() + 86400000).toISOString();
+  const creditPlan = { ...plan, id: "credit-subscription-inr-v1", name: "Teviq", monthlyCredits: 1000 };
+  let checkoutReady = true;
+  let paid = false;
+  let reviews = 0;
+  const mutations = [];
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() !== "GET") mutations.push(path);
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { ...starter, plans: [creditPlan] } });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: {
+      subscription: { id: "credit-fixture", planId: creditPlan.id, amount: 99900, status: "active",
+        accessStartedAt: until, paidUntil: until },
+      trialEligibility: "used"
+    } });
+    if (path.endsWith("/credit-balance")) return route.fulfill({ json: { balance: {
+      mode: "paid", totalAvailableCredits: paid ? "500" : "0", paidThrough: until, reservedCredits: "0",
+      purchasedCredits: { available: paid ? "500" : "0", reserved: "0", retained: "0", onHold: "0" },
+      manualRechargeAvailable: true, pendingRechargeId: paid ? null : order.id
+    } } });
+    if (path.endsWith("/credit-recharges/" + order.id + "/checkout")) {
+      assert.equal(route.request().headers().authorization, "Bearer fixture-billing-owner");
+      reviews++;
+      if (!checkoutReady) return route.fulfill({ status: 409 });
+      return route.fulfill({ json: { keyId: "rzp_test_Fixture", recharge: order } });
+    }
+    if (path.endsWith("/recharges/" + order.id)) return route.fulfill({ json: {
+      recharge: { ...order, status: paid ? "paid" : "order_created" }
+    } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url);
+  const section = page.getByRole("region", { name: "Recharge credits", exact: true });
+  const review = section.getByRole("button", { name: "Review pending recharge" });
+  const resume = section.getByRole("button", { name: "Resume Razorpay test checkout" });
+  await review.click();
+  await section.getByText("₹117.41 total", { exact: true }).waitFor();
+  await section.getByText("About 50–100 conversations", { exact: false }).waitFor();
+  await resume.click();
+  await page.waitForFunction(() => window.rechargeOpens === 1);
+  assert.equal(await page.evaluate(() => window.rechargeCheckout.order_id), order.orderId);
+  await page.evaluate(() => window.rechargeCheckout.modal.ondismiss());
+  await section.getByRole("status").getByText(/Checkout closed/).waitFor();
+
+  await page.reload();
+  await review.click();
+  await resume.waitFor();
+  checkoutReady = false;
+  await resume.click();
+  await section.getByRole("status").getByText(/Checkout is unavailable/).waitFor();
+  assert.equal(await page.evaluate(() => window.rechargeOpens), undefined);
+  assert.equal(await resume.count(), 0);
+
+  checkoutReady = true;
+  await review.click();
+  await resume.click();
+  await page.waitForFunction(() => window.rechargeOpens === 1);
+  assert.equal(await page.evaluate(() => window.rechargeCheckout.order_id), order.orderId);
+  paid = true;
+  await page.evaluate(() => window.rechargeCheckout.handler());
+  await section.getByRole("status").getByText("Payment verified. Recharge recorded.").waitFor();
+  await section.getByRole("button", { name: "Choose credits" }).waitFor();
+  assert.equal(reviews, 6);
+  assert.deepEqual(mutations, []);
+});
+
 test("Overview exposes credit warnings to the current owner and opens the recharge section", { timeout: 25000 }, async t => {
   const { page, url } = await openFixture(t);
   await page.setViewportSize({ width: 320, height: 740 });
