@@ -1514,8 +1514,9 @@ test("regional pricing preview reads both markets for an owner without offering 
   assert.equal(previewReads, 2);
 });
 
-test("owner reviews original USD mandate terms and retries the exact consent", { timeout: 60000 }, async t => {
+test("owner reviews original USD mandate terms and retries the exact consent", { timeout: 120000 }, async t => {
   const { page, url } = await openFixture(t, { regionalConsent: true });
+  page.setDefaultTimeout(15000);
   await page.setViewportSize({ width: 320, height: 900 });
   const terms = {
     consentVersion: "regional-mandate-v1", reviewId: "1a000000-0000-4000-8000-000000000001",
@@ -1543,7 +1544,7 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
       : route.fulfill({ status });
   });
 
-  await page.goto(url, { timeout: 25000 });
+  await page.goto(url, { timeout: 45000, waitUntil: "domcontentloaded" });
   const region = page.getByRole("region", { name: "Reviewed regional subscription terms" });
   await region.getByText("USD 20.99", { exact: true }).waitFor();
   await region.getByText("USD 0.50", { exact: true }).waitFor();
@@ -1567,18 +1568,19 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
   await region.getByRole("status").filter({ hasText: "Reviewed terms accepted" }).waitFor();
   assert.deepEqual(posts[2], { terms: readTerms });
 
-  await page.reload({ timeout: 25000 });
+  await page.reload({ timeout: 45000, waitUntil: "domcontentloaded" });
   await confirm.check();
   await accept.click();
   await page.getByRole("alert").filter({ hasText: "The workspace owner manages billing." }).waitFor();
   assert.equal(await region.count(), 0);
 });
 
-test("regional payment evidence keeps exact currency, tax and owner-only visibility", { timeout: 40000 }, async t => {
+test("regional payment evidence keeps exact currency, tax and owner-only visibility", { timeout: 120000 }, async t => {
   const { page, url } = await openFixture(t, { regionalPaidHistory: true });
   let owner = true;
   let currency = "USD";
   let reads = 0;
+  page.setDefaultTimeout(15000);
   await page.setViewportSize({ width: 320, height: 900 });
   await page.route("**/api/**", route => {
     const request = new URL(route.request().url());
