@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
-import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits } from '../lib/creditPresentation';
+import { billingRange, creditUnits, estimateConversations, formatBillingDate, formatCredits, formatCreditUnits, includedUsagePercentage } from '../lib/creditPresentation';
 import { CreditUsageReport } from './CreditUsageReport';
 import { CreditRecharge } from './CreditRecharge';
 import { CreditCycleSpending } from './CreditCycleSpending';
@@ -45,9 +45,7 @@ export function CreditBillingPanel({ brandId, paidThrough }) {
   const usage = report.data;
   const conversations = usage?.conversations;
   const included = balance?.includedCredits;
-  const allowance = included ? creditUnits(included.allowance) : 0n;
   const cycleUsed = included ? creditUnits(included.used) + creditUnits(included.purchasedUsed) : 0n;
-  const percentage = allowance ? Number(creditUnits(included.used) * 10_000n / allowance) / 100 : 0;
   const estimate = balance ? estimateConversations(balance.totalAvailableCredits, conversations?.averageCredits) : null;
 
   return <section aria-labelledby="credit-balance-heading" className="space-y-5 rounded-3xl border border-line bg-panel p-4 text-ink sm:p-6">
@@ -75,7 +73,7 @@ export function CreditBillingPanel({ brandId, paidThrough }) {
       {included && <div className="rounded-2xl border border-line p-4 sm:p-5">
         <h3 className="font-semibold">{balance.mode === 'trial' ? 'Trial allowance' : 'Monthly allowance'}</h3>
         <p className="mt-1 text-sm text-muted">{formatCredits(included.used)} of {formatCredits(included.allowance)} included credits used</p>
-        <progress value={percentage} max={100} aria-label="Included credits used"
+        <progress value={includedUsagePercentage(included)} max={100} aria-label="Included credits used"
           className="mt-3 h-2 w-full appearance-none overflow-hidden rounded-full bg-line accent-indigo-600
             [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-indigo-600" />
         <p className="mt-2 text-sm text-muted">{formatCreditUnits(cycleUsed)} credits used in this period</p>

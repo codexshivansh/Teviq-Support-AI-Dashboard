@@ -16,7 +16,7 @@ import {
 import { motion } from "framer-motion";
 import { PageHeader } from "../components/PageHeader";
 import { Card, MetricCard } from "../components/Card";
-import { CreditOverviewWarning } from "../components/CreditOverviewWarning";
+import { CreditOverview } from "../components/CreditOverview";
 import { ErrorState, LoadingState } from "../components/States";
 import { api } from "../services/api";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
@@ -305,7 +305,7 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
         onBrandChange={onBrandChange}
       />
 
-      {workspaceRole === "owner" && billingTestAvailable() && <CreditOverviewWarning key={brandId} brandId={brandId} />}
+      {workspaceRole === "owner" && billingTestAvailable() && <CreditOverview key={brandId} brandId={brandId} />}
 
       {loading ? <LoadingState label="Loading dashboard signals" /> : null}
       {error && !loading ? <ErrorState message={error} /> : null}

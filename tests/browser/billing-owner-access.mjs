@@ -75,6 +75,11 @@ test("Overview exposes credit warnings to the current owner and opens the rechar
       } } });
     }
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path.endsWith("/credit-usage")) return route.fulfill({ json: { usage: {
+      consumedCredits: "0", completedRequests: 0, pendingRequests: 0,
+      channels: { website: "0", whatsapp: "0", instagram: "0" }, daily: [],
+      conversations: { ai: 0, human: 0, aiReplies: 0, humanReplies: 0, playgroundCredits: "0", otherCredits: "0" }
+    } } });
     if (path.endsWith("/plans")) return route.fulfill({ json: { ...starter, plans: [creditPlan] } });
     if (path === "/api/subscriptions/fixture") return route.fulfill({ json: {
       subscription: { id: "credit-fixture", planId: creditPlan.id, amount: 99900, status: "active", paidUntil: until,
@@ -125,6 +130,87 @@ test("Overview exposes credit warnings to the current owner and opens the rechar
   await recharge.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === "credit-recharge-heading");
   await page.getByRole("button", { name: "Choose credits", exact: true }).waitFor();
+});
+
+test("Overview shows exact credits and reconciled activity, and clears them after access changes", { timeout: 30000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.setViewportSize({ width: 320, height: 740 });
+  let balanceStatus = 200;
+  let usageStatus = 503;
+  let usageReads = 0;
+  let mode = "paid";
+  const boundary = new Date(Date.now() + 86400000).toISOString();
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const api = new URL(request.url());
+    assert.equal(request.method(), "GET");
+    if (api.pathname === "/api/wallet/fixture/credit-balance") {
+      if (balanceStatus !== 200) return route.fulfill({ status: balanceStatus });
+      return route.fulfill({ json: { balance: {
+        mode, totalAvailableCredits: mode === "grace" ? "50.502" : "750.501",
+        includedCredits: mode === "paid"
+          ? { used: "250.25", available: "699.999", allowance: "1000", purchasedUsed: "5.125", reserved: "49.751" } : null,
+        purchasedCredits: { available: "50.502", reserved: "0", retained: "0" },
+        reservedCredits: mode === "paid" ? "49.751" : "0",
+        paidThrough: mode === "paid" ? boundary : new Date(Date.now() - 86400000).toISOString(),
+        graceEndsAt: mode === "grace" ? boundary : null,
+        manualRechargeAvailable: true
+      } } });
+    }
+    if (api.pathname === "/api/wallet/fixture/credit-usage") {
+      assert.equal(request.headers().authorization, "Bearer fixture-billing-owner");
+      assert.equal((Date.parse(api.searchParams.get("to")) - Date.parse(api.searchParams.get("from"))) / 86400000, 29);
+      usageReads += 1;
+      if (usageStatus !== 200) return route.fulfill({ status: usageStatus });
+      return route.fulfill({ json: { usage: { conversations: {
+        ai: 12, human: 4, aiReplies: 28, humanReplies: 9, averageCredits: "7.5"
+      } } } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url + "?view=overview");
+  const overview = page.getByRole("region", { name: "AI credit overview" });
+  await overview.getByText("750.501", { exact: true }).waitFor();
+  await overview.getByText("255.375 credits used in this period", { exact: true }).waitFor();
+  await overview.getByText("250.25 of 1,000 included credits used · 25.02%", { exact: true }).waitFor();
+  await overview.getByText(/About 75–150 conversations/).waitFor();
+  await overview.getByText("Recent conversation activity is unavailable.", { exact: true }).waitFor();
+  assert.equal(await overview.getByRole("progressbar", { name: "Included credits used" }).getAttribute("value"), "25.02");
+  assert.ok(await overview.evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.equal(await overview.getByRole("link", { name: "Recharge credits" }).getAttribute("href"), "/billing#credit-recharge");
+
+  balanceStatus = 503;
+  await page.clock.fastForward(61000);
+  await overview.getByRole("alert").waitFor();
+  assert.equal(await overview.getByText("750.501", { exact: true }).count(), 0);
+  balanceStatus = 200;
+  usageStatus = 200;
+  await overview.getByRole("button", { name: "Retry credits" }).click();
+  await overview.getByText(/About 100 conversations/).waitFor();
+  const activity = await overview.locator("dl").last().innerText();
+  assert.match(activity, /AI-handled conversations\s*12/);
+  assert.match(activity, /Conversations with team replies\s*4/);
+  assert.match(activity, /AI replies\s*28/);
+  assert.match(activity, /Team replies\s*9/);
+  await overview.getByText(/Verified paid access through/).waitFor();
+  const usageReadsAfterRetry = usageReads;
+
+  mode = "grace";
+  await page.clock.fastForward(61000);
+  await overview.getByText(/during renewal grace/).waitFor();
+  assert.equal(await overview.getByRole("progressbar").count(), 0);
+  assert.equal(await overview.getByText(/Verified paid access through/).count(), 0);
+  assert.equal(usageReads, usageReadsAfterRetry);
+
+  usageStatus = 403;
+  await page.evaluate(() => window.setBillingVisibility("hidden"));
+  await overview.waitFor({ state: "hidden" });
+  await Promise.all([
+    page.waitForResponse(response => response.url().includes("/credit-usage") && response.status() === 403),
+    page.evaluate(() => window.setBillingVisibility("visible"))
+  ]);
+  await overview.waitFor({ state: "hidden" });
 });
 
 test("single-plan trial shows the consented credit allowance and waits for verified authorization", { timeout: 20000 }, async t => {

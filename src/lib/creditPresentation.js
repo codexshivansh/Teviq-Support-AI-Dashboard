@@ -18,6 +18,11 @@ export function formatCreditUnits(units) {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+export function includedUsagePercentage({ used, allowance }) {
+  const total = creditUnits(allowance);
+  return total > 0n ? Number(creditUnits(used) * 10_000n / total) / 100 : 0;
+}
+
 const exactCreditAmount = /^(?:0|[1-9]\d{0,37})(?:\.\d{1,3})?$/;
 const graceLowCreditUnits = 50_000n;
 
