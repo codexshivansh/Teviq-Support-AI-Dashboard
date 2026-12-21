@@ -225,6 +225,9 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
     await page.getByRole("button", { name: "View prepaid wallet ledger", exact: true }).click();
     const reconciliation = wallet.getByRole("region", { name: "Purchased credit reconciliation" });
     await reconciliation.getByText("496.349 credits", { exact: true }).waitFor();
+    await reconciliation.getByText("Unreserved outside payment review", { exact: true }).waitFor();
+    await reconciliation.getByRole("status").getByText(/cannot use purchased credits for new AI requests/).waitFor();
+    assert.equal(await reconciliation.getByText("Available to spend", { exact: true }).count(), 0);
     await reconciliation.getByText("1.251 credits", { exact: true }).waitFor();
     await reconciliation.getByText("2.4 credits", { exact: true }).waitFor();
     assert.ok(await wallet.evaluate(node => node.scrollWidth <= node.clientWidth));
@@ -339,7 +342,7 @@ test("purchased credit reconciliation renders precise units and clears revoked d
     visibleText: "Installation confirmed",
     purchasedCredit: {
       purchasedUnits: "1500000", usedUnits: "1251", refundedUnits: "500000",
-      availableUnits: "496349", heldUnits: "2400", reviewUnits: "500000"
+      availableUnits: "496349", heldUnits: "2400", reviewUnits: "500000", purchaseFundingUnderReview: true
     }
   })
 );

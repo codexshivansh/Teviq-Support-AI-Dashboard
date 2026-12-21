@@ -714,11 +714,14 @@ const prepaidWalletLedger = {
     if (!purchasedCredit) return null;
     return <section aria-label="Purchased credit reconciliation" className="space-y-2 border-t border-line pt-3">
       <h4 className="text-sm font-semibold text-ink">Purchased credit reconciliation</h4>
+      {purchasedCredit.purchaseFundingUnderReview && <p role="status" className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-2 text-sm">
+        A payment is under review. This workspace cannot use purchased credits for new AI requests until the review is resolved.
+      </p>}
       <dl className="grid gap-2 text-sm sm:grid-cols-3">
         {Object.entries({
-          availableUnits: "Available to spend",
+          availableUnits: "Unreserved outside payment review",
           heldUnits: "Reserved for AI requests",
-          reviewUnits: "Held for payment review",
+          reviewUnits: "Unreserved in payment review",
           purchasedUnits: "Purchased · lifetime",
           usedUnits: "Used · lifetime, net of corrections",
           refundedUnits: "Reversed after refund · lifetime"
