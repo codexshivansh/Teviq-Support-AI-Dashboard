@@ -468,7 +468,11 @@ export const api = {
       body: JSON.stringify({ netPaise: quote.netPaise, expectedTotalPaise: quote.totalPaise, expectedTaxBps: quote.taxBps })
     });
   },
-  walletRechargeStatus(brandId, rechargeId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges/${encodeURIComponent(rechargeId)}`, { requiresAuth: true }); },
+  walletRechargeStatus(brandId, rechargeId, { signal } = {}) {
+    return request(`/api/wallet/${encodeURIComponent(brandId)}/recharges/${encodeURIComponent(rechargeId)}`, {
+      requiresAuth: true, signal, cache: 'no-store'
+    });
+  },
   walletAutoTopupCurrent(brandId, { signal } = {}) {
     return request(`/api/wallet-auto-top-up/${encodeURIComponent(brandId)}/current`, { requiresAuth: true, signal, cache: 'no-store' });
   },

@@ -93,7 +93,8 @@ export function CreditBillingPanel({ brandId, paidThrough, onOwnerAccessDenied }
       </p>}
     </>}
     <CreditRecharge key={brandId} brandId={brandId} available={snapshot.status === 'failed' ? false : balance?.manualRechargeAvailable}
-      pendingRechargeId={balance?.pendingRechargeId} averageCredits={conversations?.averageCredits} onUpdate={refresh} />
+      pendingRechargeId={balance?.pendingRechargeId} averageCredits={conversations?.averageCredits} onUpdate={refresh}
+      onOwnerAccessDenied={onOwnerAccessDenied} />
     {balance && <p className="text-sm text-muted"><strong className="font-medium text-ink">Auto Recharge</strong> · Unavailable for this plan</p>}
     <CreditCycleSpending brandId={brandId} revision={revision} />
     <CreditSpendingLimits brandId={brandId} />
