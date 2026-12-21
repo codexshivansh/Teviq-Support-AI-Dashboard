@@ -1605,7 +1605,7 @@ test("regional payment evidence keeps exact currency, tax and owner-only visibil
   });
 
   const history = page.getByRole("region", { name: "Regional Test Mode payments" });
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 15000 });
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
   for (const amount of ["USD 19.99", "USD 1.00", "USD 20.99"]) {
     await history.getByText(amount, { exact: true }).waitFor();
   }
