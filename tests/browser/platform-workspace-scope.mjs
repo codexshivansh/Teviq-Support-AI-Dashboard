@@ -104,18 +104,22 @@ test("Platform Owner keyboard removal refreshes revoked grants without losing fo
   assert.deepEqual(removals, [{ status: "removed" }, { status: "removed" }]);
 });
 
-async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, fundedUsage, purchasedCredit }) {
+async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, fundedUsage, purchasedCredit,
+  regionalReview, regionalGateEnabled = Boolean(regionalReview) }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
-    define: { "import.meta.env.VITE_API_BASE_URL": '""' }
+    define: {
+      "import.meta.env.VITE_API_BASE_URL": '""',
+      "import.meta.env.VITE_REGIONAL_FUNDED_USAGE_REVIEW_TEST_ENABLED": JSON.stringify(String(regionalGateEnabled))
+    }
   });
   t.after(() => server.close());
   const fixturePath = "/tests/fixtures/platform-workspace-scope.html";
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
-  const page = await browser.newPage(fundedUsage || purchasedCredit ? { viewport: { width: 320, height: 740 } } : {});
+  const page = await browser.newPage(fundedUsage || purchasedCredit || regionalReview ? { viewport: { width: 320, height: 740 } } : {});
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
     let visibility = "visible";
@@ -132,6 +136,8 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
   let walletReads = 0;
   let usageAllowed = true;
   let usageReads = 0;
+  let regionalDenial = null;
+  const regionalCursors = [];
   let setupReads = 0;
   let includeWorkspace = true;
   const expiresAt = new Date(Date.now() + 60000).toISOString();
@@ -188,6 +194,12 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
       response = allowed && usageAllowed
         ? { json: new URL(request.url()).searchParams.has("after") ? fundedUsage.second : fundedUsage.first }
         : { status: 403, json: { error: "platform_access_denied" } };
+    }
+    if (path.endsWith("/scope-qa/regional-funded-usage-review")) {
+      assert.ok(regionalReview, "Unexpected regional funded usage request");
+      const after = new URL(request.url()).searchParams.get("after");
+      regionalCursors.push(after);
+      response = regionalDenial ?? { json: after === null ? regionalReview.first : regionalReview.second };
     }
     assert.ok(response, path);
     await route.fulfill({ ...response, headers: cors });
@@ -264,12 +276,48 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
   } else if (role !== "platform_owner") {
     assert.equal(await page.getByRole("button", { name: "View funded usage review", exact: true }).count(), 0);
   }
+  const regionalButton = page.getByRole("button", { name: "View regional funded usage review", exact: true });
+  const regional = page.getByRole("region", { name: "Regional funded usage review", exact: true });
+  assert.deepEqual(regionalCursors, []);
+  if (regionalReview) {
+    await regionalButton.click();
+    const reservations = regional.getByRole("list", { name: "Regional reservations" });
+    await reservations.getByText(/Provider outcome unknown/).waitFor();
+    await regional.getByRole("region", { name: "USD hold totals" }).getByText("$0.00029925", { exact: true }).waitFor();
+    await regional.getByRole("region", { name: "INR hold totals" }).getByText("₹0.015", { exact: true }).waitFor();
+    assert.ok(await regional.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await regional.getByRole("button", { name: "Next page", exact: true }).click();
+    await reservations.getByText(/Receipt exceeds the request limit/).waitFor();
+    await reservations.getByText(/A payment adjustment affects 75 prepaid tokens/).waitFor();
+    await reservations.getByText(/A payment adjustment blocks a return/).waitFor();
+    assert.doesNotMatch(await regional.innerText(), /req_private|chatcmpl-private|Private reply/);
+    assert.deepEqual(regionalCursors, [null, regionalReview.first.next]);
+
+    const refresh = regional.getByRole("button", { name: "Refresh regional usage review", exact: true });
+    regionalDenial = { status: 403, json: { error: "platform_reverification_required" } };
+    await refresh.click();
+    await regional.getByRole("alert").getByText("Sign in again and complete multi-factor verification to continue.").waitFor();
+    assert.equal(await reservations.count(), 0);
+    assert.equal(await regional.getByRole("region", { name: "USD hold totals" }).count(), 0);
+
+    regionalDenial = { status: 404, json: { error: "not_found" } };
+    await refresh.click();
+    await regional.getByRole("alert").getByText("Regional usage review is unavailable.").waitFor();
+    assert.equal(await reservations.count(), 0);
+
+    regionalDenial = null;
+    await regional.getByRole("button", { name: "First page", exact: true }).click();
+    await reservations.getByText(/Provider outcome unknown/).waitFor();
+  } else {
+    assert.equal(await regionalButton.count(), 0);
+  }
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
   assert.equal(await ledger.count(), 0);
   assert.equal(await wallet.count(), 0);
   assert.equal(await usage.count(), 0);
+  assert.equal(await regional.count(), 0);
   assert.equal(setupReads, 1);
   await page.evaluate(() => window.setTestVisibility("visible"));
   const openSetup = page.getByRole("button", { name: "View setup status" });
@@ -335,6 +383,37 @@ test("funded usage review hides previous evidence after scope denial", { timeout
     fundedUsage: { first: { reservations: [first], next: "fixture-cursor" }, second: { reservations: [second], next: null } }
   });
 });
+
+test("regional funded review is independently gated, scoped, exact and readable at 320px", { timeout: 15000 }, t => {
+  const usd = { currency: "USD", includedTokensHeld: "0", prepaidTokensHeld: "75",
+    prepaidSubminorHeld: "29925", adjustedPrepaidTokensHeld: "0" };
+  const inr = { ...usd, currency: "INR", prepaidSubminorHeld: "1500000", adjustedPrepaidTokensHeld: "75" };
+  const first = {
+    ...usd, id: "612ff868-7467-4f6e-9ae0-000000000081", channel: "whatsapp", status: "unknown",
+    createdAt: "2026-12-19T08:15:20.123456+00:00", maximumTokens: 75, fundingMode: "prepaid_grace",
+    usagePriceVersion: "credit-recharge-usd-v1", recordedTokens: null, outcomeUnknown: true, overCeiling: false,
+    adjustmentBlocksReturn: false
+  };
+  const second = {
+    ...first, ...inr, id: "612ff868-7467-4f6e-9ae0-000000000082", channel: "instagram", status: "reserved",
+    usagePriceVersion: "credit-recharge-inr-v2", recordedTokens: 100, outcomeUnknown: false, overCeiling: true,
+    adjustmentBlocksReturn: true, requestId: "req_private", completionId: "chatcmpl-private", reply: "Private reply"
+  };
+  const totalsByCurrency = [{ ...usd, holdCount: "1" }, { ...inr, holdCount: "1" }];
+  return checkRevokedSetup(t, {
+    role: "platform_owner", visibleText: "Installation confirmed",
+    regionalReview: {
+      first: { items: [first], totalsByCurrency, next: "workspace-bound+cursor/=" },
+      second: { items: [second], totalsByCurrency, next: null }
+    }
+  });
+});
+
+test("regional funded review gate does not expose the panel to platform staff", { timeout: 15000 }, t =>
+  checkRevokedSetup(t, {
+    role: "technical_admin", visibleText: "Installation confirmed", regionalGateEnabled: true
+  })
+);
 
 test("purchased credit reconciliation renders precise units and clears revoked data", { timeout: 15000 }, t =>
   checkRevokedSetup(t, {
