@@ -10,6 +10,7 @@ import { CreditBillingPanel } from '../components/CreditBillingPanel';
 import { RegionalCreditPricingPreview } from '../components/RegionalCreditPricingPreview';
 import { RegionalMandateConsent } from '../components/RegionalMandateConsent';
 import { RegionalPaymentEvidence } from '../components/RegionalPaymentEvidence';
+import { RegionalSpendingCaps } from '../components/RegionalSpendingCaps';
 import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -821,6 +822,8 @@ function TrialBilling({ brandId, onOwnerAccessDenied }) {
       void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
         .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
     }} />}
+    {onOwnerAccessDenied && brandId !== 'teviq' && import.meta.env.VITE_REGIONAL_PAID_CAP_SETTINGS_TEST_ENABLED === 'true' &&
+      <RegionalSpendingCaps brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {onOwnerAccessDenied && import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED === 'true' &&
       <RegionalPaymentEvidence brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {subscription && !creditPlan ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
