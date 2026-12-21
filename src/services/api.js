@@ -443,6 +443,21 @@ export const api = {
     });
   },
   creditOffer() { return request('/api/billing/credit-offer', { requiresAuth: true }); },
+  regionalMandateConsent(brandId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-checkout/mandate-consent`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
+  acceptRegionalMandateConsent(brandId, terms, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-checkout/mandate-consent`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ terms }), signal
+    });
+  },
+  regionalPaymentEvidence(brandId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-payment-evidence`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
   regionalCreditPricingPreview(signal) {
     return request('/api/checkout-plans?offer=regional-credit-preview-v1', { cache: 'no-store', signal });
   },

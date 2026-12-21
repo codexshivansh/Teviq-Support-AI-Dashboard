@@ -3,13 +3,15 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openFixture(t, { regionalPreview = false } = {}) {
+async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
     define: {
       "import.meta.env.VITE_API_BASE_URL": "window.location.origin",
-      "import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED": JSON.stringify(String(regionalPreview))
+      "import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED": JSON.stringify(String(regionalPreview)),
+      "import.meta.env.VITE_REGIONAL_MANDATE_CONSENT_TEST_ENABLED": JSON.stringify(String(regionalConsent)),
+      "import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED": JSON.stringify(String(regionalPaidHistory))
     },
     plugins: [{
       name: "billing-owner-access-fixture",
@@ -1510,4 +1512,117 @@ test("regional pricing preview reads both markets for an owner without offering 
   await page.getByText("The workspace owner manages billing.").waitFor();
   assert.equal(await panel.count(), 0);
   assert.equal(previewReads, 2);
+});
+
+test("owner reviews original USD mandate terms and retries the exact consent", { timeout: 120000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalConsent: true });
+  page.setDefaultTimeout(15000);
+  await page.setViewportSize({ width: 320, height: 900 });
+  const terms = {
+    consentVersion: "regional-mandate-v1", reviewId: "1a000000-0000-4000-8000-000000000001",
+    countryCode: "BR", countryPolicyVersion: "fixture-country-v1", priceVersion: "credit-subscription-usd-v1", currency: "USD",
+    netMinor: 1999, taxMinor: 100, totalMinor: 2099, authorizationMinor: 50, billingInterval: "month",
+    billingIntervalCount: 1, monthlyCredits: 1000, channels: ["widget", "whatsapp", "instagram"],
+    authorizationWindowHours: 6, trialHoursFromVerifiedAuthorization: 72, firstDebitHoursFromSetup: 78,
+    validUntil: new Date(Date.now() + 600000).toISOString()
+  };
+  let readTerms = terms;
+  const posts = [];
+  const results = [503, 409, 200, 403];
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (!path.endsWith("/mandate-consent")) return route.fulfill({ status: 404 });
+    if (request.method() === "GET") return route.fulfill({ json: { terms: readTerms, checkoutAvailable: false } });
+    posts.push(request.postDataJSON());
+    const status = results.shift();
+    return status === 200
+      ? route.fulfill({ json: { status: "already_accepted", checkoutAvailable: false } })
+      : route.fulfill({ status });
+  });
+
+  await page.goto(url, { timeout: 45000, waitUntil: "domcontentloaded" });
+  const region = page.getByRole("region", { name: "Reviewed regional subscription terms" });
+  await region.getByText("USD 20.99", { exact: true }).waitFor();
+  await region.getByText("USD 0.50", { exact: true }).waitFor();
+  const confirm = region.getByRole("checkbox");
+  const accept = region.getByRole("button", { name: "Accept reviewed terms" });
+  assert.equal(await accept.isDisabled(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  await confirm.check();
+  await accept.click();
+  await region.getByRole("alert").filter({ hasText: "Retry with the same reviewed terms" }).waitFor();
+  await accept.click();
+  await region.getByRole("alert").filter({ hasText: "reviewed terms changed" }).waitFor();
+  assert.deepEqual(posts, [{ terms }, { terms }]);
+  readTerms = { ...terms, reviewId: "1a000000-0000-4000-8000-000000000002", taxMinor: 200, totalMinor: 2199 };
+  await region.getByRole("button", { name: "Load reviewed terms" }).click();
+  await region.getByText("USD 21.99", { exact: true }).waitFor();
+  assert.equal(await accept.isDisabled(), true);
+  await confirm.check();
+  await accept.click();
+  await region.getByRole("status").filter({ hasText: "Reviewed terms accepted" }).waitFor();
+  assert.deepEqual(posts[2], { terms: readTerms });
+
+  await page.reload({ timeout: 45000, waitUntil: "domcontentloaded" });
+  await confirm.check();
+  await accept.click();
+  await page.getByRole("alert").filter({ hasText: "The workspace owner manages billing." }).waitFor();
+  assert.equal(await region.count(), 0);
+});
+
+test("regional payment evidence keeps exact currency, tax and owner-only visibility", { timeout: 120000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalPaidHistory: true });
+  let owner = true;
+  let currency = "USD";
+  let reads = 0;
+  page.setDefaultTimeout(15000);
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.route("**/api/**", route => {
+    const request = new URL(route.request().url());
+    assert.equal(route.request().method(), "GET");
+    if (request.pathname.endsWith("/owner-access")) return route.fulfill({ status: owner ? 204 : 403 });
+    if (request.pathname === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (request.pathname.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (request.pathname.endsWith("/regional-payment-evidence")) {
+      assert.equal(request.search, "");
+      reads++;
+      const usd = currency === "USD";
+      return route.fulfill({ json: {
+        payments: [{
+          currency, netMinor: usd ? 1999 : 99900, taxMinor: usd ? 100 : 17982, totalMinor: usd ? 2099 : 117882,
+          periodStart: "2026-11-21T23:45:00Z", periodEnd: "2026-12-21T23:45:00Z", paidAt: "2026-11-21T23:50:00Z",
+          providerInvoiceId: "inv_ProviderPrivate", checkoutUrl: "https://checkout.example.invalid/private"
+        }],
+        hasOlderPayments: false
+      } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  const history = page.getByRole("region", { name: "Regional Test Mode payments" });
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+  for (const amount of ["USD 19.99", "USD 1.00", "USD 20.99"]) {
+    await history.getByText(amount, { exact: true }).waitFor();
+  }
+  await history.getByText("Paid 21 Nov 2026", { exact: true }).waitFor();
+  assert.equal(await history.getByRole("link").count(), 0);
+  assert.equal(await history.getByText("inv_ProviderPrivate").count(), 0);
+
+  currency = "INR";
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 15000 });
+  for (const amount of ["INR 999.00", "INR 179.82", "INR 1,178.82"]) {
+    await history.getByText(amount, { exact: true }).waitFor();
+  }
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  owner = false;
+  await page.clock.fastForward(30001);
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await history.count(), 0);
+  assert.equal(reads, 2);
 });
