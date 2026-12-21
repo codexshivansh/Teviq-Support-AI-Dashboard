@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false } = {}) {
+async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false, regionalPaidCaps = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -11,7 +11,8 @@ async function openFixture(t, { regionalPreview = false, regionalConsent = false
       "import.meta.env.VITE_API_BASE_URL": "window.location.origin",
       "import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED": JSON.stringify(String(regionalPreview)),
       "import.meta.env.VITE_REGIONAL_MANDATE_CONSENT_TEST_ENABLED": JSON.stringify(String(regionalConsent)),
-      "import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED": JSON.stringify(String(regionalPaidHistory))
+      "import.meta.env.VITE_REGIONAL_PAID_CAP_SETTINGS_TEST_ENABLED": JSON.stringify(String(regionalPaidCaps)),
+      "import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED": JSON.stringify(String(regionalPaidHistory)),
     },
     plugins: [{
       name: "billing-owner-access-fixture",
@@ -1625,4 +1626,106 @@ test("regional payment evidence keeps exact currency, tax and owner-only visibil
   await page.getByText("The workspace owner manages billing.").waitFor();
   assert.equal(await history.count(), 0);
   assert.equal(reads, 2);
+});
+
+
+test("regional spending caps keep the exact quote revision, retry once, and require fresh review on conflict", { timeout: 120000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalPaidCaps: true });
+  const contractRequestId = "12425c05-6d6b-443a-ba44-4482b4c55e32";
+  const originalRevision = "22425c05-6d6b-443a-ba44-4482b4c55e32";
+  const concurrentRevision = "32425c05-6d6b-443a-ba44-4482b4c55e32";
+  let policy = {
+    contractRequestId, policyRequestId: originalRevision, currency: "USD",
+    usagePriceVersion: "credit-recharge-usd-v1", dailyCapSubminor: "1", cycleCapSubminor: "0",
+    businessTimezone: "UTC"
+  };
+  const writes = [];
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  let reads = 0;
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.route("**/api/**", route => {
+    const req = route.request();
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (pathname === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (pathname.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (pathname !== "/api/subscriptions/fixture/regional-spending-caps") return route.fulfill({ status: 404 });
+    assert.ok(req.headers().authorization?.startsWith("Bearer "));
+    if (req.method() === "GET") {
+      reads++;
+      return route.fulfill({ json: { policy } });
+    }
+    assert.equal(req.method(), "PUT");
+    writes.push(req.postDataJSON());
+    if (writes.length === 1) return route.fulfill({
+      status: 503, json: { error: "regional_cap_save_unconfirmed", retryWithSameRequestId: true }
+    });
+    if (writes.length === 2) {
+      policy = { ...policy, policyRequestId: writes[0].requestId, dailyCapSubminor: "9007199254740993",
+        cycleCapSubminor: null, businessTimezone: "America/Sao_Paulo" };
+      return route.fulfill({ json: { status: "already_recorded" } });
+    }
+    if (writes.length === 3) {
+      policy = { ...policy, policyRequestId: concurrentRevision, dailyCapSubminor: null, cycleCapSubminor: "0" };
+      return route.fulfill({ status: 409, json: { error: "policy_changed" } });
+    }
+    return route.fulfill({ status: 403, json: { error: "workspace_access_denied" } });
+  });
+
+  await page.goto(url, { waitUntil: "commit", timeout: 20000 });
+  const panel = page.getByRole("region", { name: "Regional spending caps · Staging" });
+  const daily = panel.getByRole("textbox", { name: "Daily cap (USD)" });
+  const cycle = panel.getByRole("textbox", { name: "Billing-cycle cap (USD)" });
+  const timezone = panel.getByRole("textbox", { name: "Business time zone" });
+  const save = panel.getByRole("button", { name: "Save regional caps" });
+  try {
+    await daily.waitFor({ timeout: 45000 });
+  } catch (error) {
+    throw new Error(`Regional cap policy did not render (reads=${reads}): ${pageErrors.join(", ")}`, { cause: error });
+  }
+  assert.equal(await daily.inputValue(), "0.00000001");
+  assert.equal(await cycle.inputValue(), "0");
+
+  await daily.fill("90071992.54740993");
+  await cycle.fill("");
+  await timezone.fill("America/Sao_Paulo");
+  await save.click();
+  const retry = panel.getByRole("button", { name: "Retry same save" });
+  await retry.waitFor();
+  assert.equal(await daily.isDisabled(), true);
+  assert.equal(reads, 1);
+  const { requestId, ...initialWrite } = writes[0];
+  assert.match(requestId, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(initialWrite, {
+    contractRequestId, expectedPolicyRequestId: originalRevision, dailyCapSubminor: "9007199254740993",
+    cycleCapSubminor: null, businessTimezone: "America/Sao_Paulo"
+  });
+
+  await retry.click();
+  await save.waitFor();
+  assert.equal(reads, 2);
+  assert.deepEqual(writes[1], writes[0]);
+  assert.equal(await daily.inputValue(), "90071992.54740993");
+  assert.equal(await cycle.inputValue(), "");
+  await daily.fill("0");
+  await save.click();
+  const load = panel.getByRole("button", { name: "Load current caps" });
+  await load.waitFor();
+  assert.equal(await save.count(), 0);
+  assert.equal(reads, 2);
+  assert.equal(writes[2].expectedPolicyRequestId, requestId);
+
+  await load.click();
+  await daily.waitFor();
+  assert.equal(reads, 3);
+  assert.equal(await daily.inputValue(), "");
+  assert.equal(await cycle.inputValue(), "0");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await daily.fill("0.00000001");
+  await save.click();
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(writes[3].expectedPolicyRequestId, concurrentRevision);
+  assert.ok(writes[3].requestId !== writes[2].requestId);
 });

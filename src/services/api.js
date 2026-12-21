@@ -453,6 +453,16 @@ export const api = {
       requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ terms }), signal
     });
   },
+  regionalSpendingCaps(brandId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-spending-caps`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
+  updateRegionalSpendingCaps(brandId, payload, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-spending-caps`, {
+      method: 'PUT', body: JSON.stringify(payload), requiresAuth: true, cache: 'no-store', signal
+    });
+  },
   regionalPaymentEvidence(brandId, { signal } = {}) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-payment-evidence`, {
       requiresAuth: true, cache: 'no-store', signal
