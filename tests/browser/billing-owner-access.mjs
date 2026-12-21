@@ -44,6 +44,89 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("Overview exposes credit warnings to the current owner and opens the recharge section", { timeout: 25000 }, async t => {
+  const { page, url } = await openFixture(t);
+  await page.setViewportSize({ width: 320, height: 740 });
+  let reads = 0;
+  let allowed = true;
+  let reserved = "0";
+  let available = "24.001";
+  let pendingRechargeId;
+  const until = new Date(Date.now() + 86400000).toISOString();
+  const accessStartedAt = new Date(Date.now() - 86400000).toISOString();
+  const creditPlan = { ...plan, id: "credit-subscription-inr-v1", name: "Teviq", monthlyCredits: 1000 };
+  await page.route(new URL("/billing", url).href, async route => {
+    const fixture = await route.fetch({ url });
+    return route.fulfill({ response: fixture });
+  });
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    assert.equal(route.request().method(), "GET");
+    if (path.endsWith("/credit-balance")) {
+      assert.equal(path, "/api/wallet/fixture/credit-balance");
+      assert.equal(route.request().headers().authorization, "Bearer fixture-billing-owner");
+      reads += 1;
+      if (!allowed) return route.fulfill({ status: 403 });
+      return route.fulfill({ json: { balance: {
+        mode: "paid", totalAvailableCredits: available, paidThrough: until, reservedCredits: reserved,
+        includedCredits: { used: "1000", available: "0", reserved: "0", allowance: "1000", purchasedUsed: "0" },
+        purchasedCredits: { available, reserved, onHold: "0", retained: "0" },
+        manualRechargeAvailable: true, paymentReview: false, pendingRechargeId
+      } } });
+    }
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { ...starter, plans: [creditPlan] } });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: {
+      subscription: { id: "credit-fixture", planId: creditPlan.id, amount: 99900, status: "active", paidUntil: until,
+        accessStartedAt, cancelled: false, cancelRequested: false },
+      trialEligibility: "used"
+    } });
+    if (path.endsWith("/payments")) return route.fulfill({ json: { payments: [] } });
+    if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
+    if (path.endsWith("/credit-history")) return route.fulfill({ json: { entries: [], next: null } });
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url + "?view=overview");
+  const warning = page.getByRole("complementary", { name: "AI credit status" });
+  await warning.getByText("24.001 credits are available for AI requests.").waitFor();
+  assert.equal(await warning.getByRole("link", { name: "Recharge credits" }).getAttribute("href"), "/billing#credit-recharge");
+  assert.ok(await warning.evaluate(node => node.scrollWidth <= node.clientWidth));
+  available = "0";
+  reserved = "2.001";
+  await page.clock.runFor(61000);
+  await warning.getByText("Credits are reserved", { exact: true }).waitFor();
+  assert.equal(await warning.getByText("AI credits exhausted", { exact: true }).count(), 0);
+  reserved = "0";
+  pendingRechargeId = "recharge-pending";
+  await page.clock.runFor(61000);
+  await warning.getByRole("link", { name: "Check recharge payment" }).waitFor();
+  await warning.getByText("AI credits exhausted", { exact: true }).waitFor();
+  allowed = false;
+  await page.evaluate(() => window.setBillingVisibility("hidden"));
+  await warning.waitFor({ state: "hidden" });
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/credit-balance") && response.status() === 403),
+    page.evaluate(() => window.setBillingVisibility("visible"))
+  ]);
+  assert.equal(await warning.count(), 0);
+  const readsAtDenial = reads;
+  await page.goto(url + "?view=overview&role=admin");
+  await page.getByRole("heading", { name: "Launch your AI support workspace" }).waitFor();
+  assert.equal(reads, readsAtDenial);
+  assert.equal(await warning.count(), 0);
+
+  allowed = true;
+  pendingRechargeId = undefined;
+  await page.goto(url + "?view=overview");
+  await warning.getByRole("link", { name: "Recharge credits" }).click();
+  await page.waitForURL("**/billing#credit-recharge");
+  const recharge = page.getByRole("heading", { name: "Recharge credits", exact: true });
+  await recharge.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "credit-recharge-heading");
+  await page.getByRole("button", { name: "Choose credits", exact: true }).waitFor();
+});
+
 test("single-plan trial shows the consented credit allowance and waits for verified authorization", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   await page.setViewportSize({ width: 390, height: 850 });

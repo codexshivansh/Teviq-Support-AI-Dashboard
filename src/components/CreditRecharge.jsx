@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { formatRupees } from '../lib/creditPresentation';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -9,6 +9,7 @@ const primary = 'rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white dis
 
 export function CreditRecharge({ brandId, available, pendingRechargeId, onUpdate }) {
   const lifecycle = useCheckoutLifecycle(brandId);
+  const heading = useRef(null);
   const [offer, setOffer] = useState(null);
   const [choosing, setChoosing] = useState(false);
   const [quantity, setQuantity] = useState('');
@@ -17,6 +18,10 @@ export function CreditRecharge({ brandId, available, pendingRechargeId, onUpdate
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const pendingId = createdId || pendingRechargeId;
+
+  useEffect(() => {
+    if (window.location.hash === '#credit-recharge') heading.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (available === false) {
@@ -142,10 +147,10 @@ export function CreditRecharge({ brandId, available, pendingRechargeId, onUpdate
     }
   }
 
-  return <section aria-labelledby="credit-recharge-heading" className="rounded-2xl border border-line p-4 sm:p-5">
+  return <section id="credit-recharge" aria-labelledby="credit-recharge-heading" className="scroll-mt-4 rounded-2xl border border-line p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h3 id="credit-recharge-heading" className="font-semibold">Recharge credits</h3>
+        <h3 id="credit-recharge-heading" ref={heading} tabIndex={-1} className="font-semibold">Recharge credits</h3>
         <p className="mt-1 text-sm text-muted">{pendingId ? 'A recharge is awaiting payment verification.'
           : available === undefined ? 'Checking recharge eligibility…'
           : available ? 'Choose a credit pack or enter a quantity.' : 'Manual recharge is currently unavailable.'}</p>

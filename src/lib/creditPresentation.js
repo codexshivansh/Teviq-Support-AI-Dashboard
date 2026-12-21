@@ -18,6 +18,29 @@ export function formatCreditUnits(units) {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+const exactCreditAmount = /^(?:0|[1-9]\d{0,37})(?:\.\d{1,3})?$/;
+const graceLowCreditUnits = 50_000n;
+
+export function creditBalanceWarning(balance) {
+  if (!["trial", "paid", "grace"].includes(balance?.mode)) return null;
+  const available = balance.totalAvailableCredits;
+  const includedHeld = balance.includedCredits?.reserved ?? "0";
+  const purchasedHeld = balance.mode === "trial" ? "0" : balance.purchasedCredits?.reserved;
+  if (![available, includedHeld, purchasedHeld].every(value => typeof value === "string" && exactCreditAmount.test(value))) {
+    return null;
+  }
+  if (balance.paymentReview && balance.mode !== "trial") return "payment-review";
+  const spendable = creditUnits(available);
+  const held = creditUnits(includedHeld) + creditUnits(purchasedHeld);
+  if (spendable === 0n) return held > 0n ? "reserved" : "exhausted";
+
+  const settledRemaining = spendable + held;
+  if (balance.mode === "grace") return settledRemaining <= graceLowCreditUnits ? "low" : null;
+  const allowance = balance.includedCredits?.allowance;
+  if (typeof allowance !== "string" || !exactCreditAmount.test(allowance)) return null;
+  return settledRemaining * 4n <= creditUnits(allowance) ? "low" : null;
+}
+
 export function formatRupees(paise) {
   const units = BigInt(paise);
   const fraction = units % 100n;

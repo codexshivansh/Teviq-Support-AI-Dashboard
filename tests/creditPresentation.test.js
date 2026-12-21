@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { billingRange, creditUnits, estimateConversations, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../src/lib/creditPresentation.js';
+import { billingRange, creditBalanceWarning, creditUnits, estimateConversations, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../src/lib/creditPresentation.js';
 
 test('credit and rupee displays keep exact fractional amounts', () => {
   assert.equal(creditUnits('750.001'), 750001n);
@@ -32,4 +32,24 @@ test('usage groups preserve exact credits at week, month and year boundaries', (
   assert.deepEqual(groupCreditUsage(daily, 'month'), [
     { start: '2026-12-01', units: 1501n }, { start: '2027-01-01', units: 12345678901234567009n }
   ]);
+});
+
+test('credit warnings count reserved funds and distinguish trial, grace and payment review', () => {
+  const paid = {
+    mode: 'paid', totalAvailableCredits: '250', includedCredits: { allowance: '1000', reserved: '0' },
+    purchasedCredits: { reserved: '0' }, paymentReview: false
+  };
+  assert.equal(creditBalanceWarning(paid), 'low');
+  assert.equal(creditBalanceWarning({ ...paid, totalAvailableCredits: '250.001' }), null);
+  assert.equal(creditBalanceWarning({ ...paid, includedCredits: { ...paid.includedCredits, reserved: '0.001' } }), null);
+  assert.equal(creditBalanceWarning({ ...paid, totalAvailableCredits: '0.000' }), 'exhausted');
+  const held = { ...paid, totalAvailableCredits: '0', purchasedCredits: { reserved: '0.001' } };
+  assert.equal(creditBalanceWarning(held), 'reserved');
+  assert.equal(creditBalanceWarning({ ...held, paymentReview: true }), 'payment-review');
+  assert.equal(creditBalanceWarning({ ...held, mode: 'trial' }), 'exhausted');
+  const grace = { ...paid, mode: 'grace', totalAvailableCredits: '50', includedCredits: null };
+  assert.equal(creditBalanceWarning(grace), 'low');
+  assert.equal(creditBalanceWarning({ ...grace, totalAvailableCredits: '50.001' }), null);
+  assert.equal(creditBalanceWarning({ ...paid, totalAvailableCredits: '0.0001' }), null);
+  assert.equal(creditBalanceWarning({ ...paid, mode: 'inactive' }), null);
 });

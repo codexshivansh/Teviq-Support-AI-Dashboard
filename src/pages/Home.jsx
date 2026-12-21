@@ -16,11 +16,13 @@ import {
 import { motion } from "framer-motion";
 import { PageHeader } from "../components/PageHeader";
 import { Card, MetricCard } from "../components/Card";
+import { CreditOverviewWarning } from "../components/CreditOverviewWarning";
 import { ErrorState, LoadingState } from "../components/States";
 import { api } from "../services/api";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { getBrand } from "../data/brands";
 import { getSetupCompletion } from "../lib/setupProgress";
+import { billingTestAvailable } from "../lib/billingTest";
 
 const setupCopy = {
   knowledge: {
@@ -302,6 +304,8 @@ export function Home({ brandId, onBrandChange, onNavigate, workspaceRole }) {
         brandId={brandId}
         onBrandChange={onBrandChange}
       />
+
+      {workspaceRole === "owner" && billingTestAvailable() && <CreditOverviewWarning key={brandId} brandId={brandId} />}
 
       {loading ? <LoadingState label="Loading dashboard signals" /> : null}
       {error && !loading ? <ErrorState message={error} /> : null}

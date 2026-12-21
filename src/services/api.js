@@ -392,7 +392,7 @@ export const api = {
   },
   subscriptionPayments(brandId, { signal } = {}) { return request(`/api/subscriptions/${encodeURIComponent(brandId)}/payments`, { requiresAuth: true, signal, cache: "no-store" }); },
   walletSummary(brandId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/summary`, { requiresAuth: true }); },
-  creditBalance(brandId) { return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-balance`, { requiresAuth: true }); },
+  creditBalance(brandId, signal) { return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-balance`, { requiresAuth: true, cache: "no-store", signal }); },
   creditUsage(brandId, from, to) {
     return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-usage?${new URLSearchParams({ from, to })}`, { requiresAuth: true });
   },
