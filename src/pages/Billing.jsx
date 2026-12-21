@@ -8,6 +8,7 @@ import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { CreditBillingPanel } from '../components/CreditBillingPanel';
 import { RegionalCreditPricingPreview } from '../components/RegionalCreditPricingPreview';
+import { RegionalMandateConsent } from '../components/RegionalMandateConsent';
 import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -636,6 +637,9 @@ function TrialBilling({ brandId, onOwnerAccessDenied }) {
     </section>}
     {onOwnerAccessDenied && statusReady && !subscription &&
       import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED === 'true' && <RegionalCreditPricingPreview />}
+    {onOwnerAccessDenied && statusReady && !subscription && brandId !== 'teviq' &&
+      import.meta.env.VITE_REGIONAL_MANDATE_CONSENT_TEST_ENABLED === 'true' &&
+      <RegionalMandateConsent brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {statusReady && creditOfferUnavailable && <p role="status" className="rounded-2xl border border-line bg-panel p-5">
       Trial checkout is currently unavailable for this workspace.
     </p>}
