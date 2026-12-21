@@ -1530,6 +1530,7 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
   };
   let readTerms = terms;
   const posts = [];
+  let acceptedReview;
   const results = [503, 409, 200, 403];
   await page.route("**/api/**", route => {
     const request = route.request();
@@ -1538,9 +1539,10 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
     if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
     if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
     if (!path.endsWith("/mandate-consent")) return route.fulfill({ status: 404 });
-    if (request.method() === "GET") return route.fulfill({ json: { terms: readTerms, checkoutAvailable: false } });
+    if (request.method() === "GET") return route.fulfill({ json: { terms: readTerms, accepted: acceptedReview === readTerms.reviewId, checkoutAvailable: false } });
     posts.push(request.postDataJSON());
     const status = results.shift();
+    if (status === 200) acceptedReview = readTerms.reviewId;
     return status === 200
       ? route.fulfill({ json: { status: "already_accepted", checkoutAvailable: false } })
       : route.fulfill({ status });
@@ -1570,6 +1572,12 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
   await region.getByRole("status").filter({ hasText: "Reviewed terms accepted" }).waitFor();
   assert.deepEqual(posts[2], { terms: readTerms });
 
+  await page.reload({ timeout: 45000, waitUntil: "domcontentloaded" });
+  await region.getByRole("status").filter({ hasText: "Reviewed terms accepted" }).waitFor();
+  assert.equal(await accept.count(), 0);
+  assert.equal(posts.length, 3);
+
+  readTerms = { ...readTerms, reviewId: "1a000000-0000-4000-8000-000000000003" };
   await page.reload({ timeout: 45000, waitUntil: "domcontentloaded" });
   await confirm.check();
   await accept.click();
