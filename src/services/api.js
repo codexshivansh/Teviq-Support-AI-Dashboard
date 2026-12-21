@@ -453,6 +453,11 @@ export const api = {
       requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ terms }), signal
     });
   },
+  regionalPrepaidBalance(brandId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-prepaid-balance`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
   regionalSpendingCaps(brandId, signal) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-spending-caps`, {
       requiresAuth: true, cache: 'no-store', signal
