@@ -1,3 +1,4 @@
+import { readRegionalPrepaidBalance } from '../src/lib/regionalPrepaidBalance.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { billingRange, creditBalanceWarning, creditUnits, estimateConversations, formatCredits, formatCreditUnits, formatRupees, groupCreditUsage } from '../src/lib/creditPresentation.js';
@@ -52,4 +53,29 @@ test('credit warnings count reserved funds and distinguish trial, grace and paym
   assert.equal(creditBalanceWarning({ ...grace, totalAvailableCredits: '50.001' }), null);
   assert.equal(creditBalanceWarning({ ...paid, totalAvailableCredits: '0.0001' }), null);
   assert.equal(creditBalanceWarning({ ...paid, mode: 'inactive' }), null);
+});
+
+
+test('regional prepaid balance validates exact original contract terms and partitions BigInt tokens', () => {
+  const balance = {
+    contractRequestId: '12425c05-6d6b-443a-ba44-4482b4c55e32',
+    commercialVersion: 'credit-subscription-usd-v1', usagePriceVersion: 'credit-recharge-usd-v1', currency: 'USD',
+    postedTokens: '9007199254741999', availableTokens: '9007199254740993',
+    heldTokens: '1', consumedTokens: '2', adjustmentBlockedTokens: '1000', reviewBlockedTokens: '3'
+  };
+  const expected = {
+    currency: 'USD', postedTokens: 9007199254741999n, availableTokens: 9007199254740993n,
+    heldTokens: 1n, consumedTokens: 2n, adjustmentBlockedTokens: 1000n, reviewBlockedTokens: 3n
+  };
+  assert.deepEqual(readRegionalPrepaidBalance({ balance }), expected);
+  assert.deepEqual(readRegionalPrepaidBalance({ balance: {
+    ...balance, commercialVersion: 'credit-subscription-inr-v2', usagePriceVersion: 'credit-recharge-inr-v2', currency: 'INR'
+  } }), { ...expected, currency: 'INR' });
+  for (const patch of [
+    { availableTokens: '9007199254741999' }, { postedTokens: '9007199254741998' },
+    { heldTokens: 1 }, { heldTokens: '01' }, { heldTokens: '1\n' }, { heldTokens: '1.0' },
+    { heldTokens: '-1' }, { heldTokens: null }, { reviewBlockedTokens: undefined },
+    { contractRequestId: 'foreign' }, { currency: 'INR' }, { commercialVersion: 'credit-subscription-inr-v2' },
+    { usagePriceVersion: 'credit-recharge-inr-v2' }
+  ]) assert.equal(readRegionalPrepaidBalance({ balance: { ...balance, ...patch } }), null);
 });

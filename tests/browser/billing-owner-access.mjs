@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false, regionalPaidCaps = false } = {}) {
+async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false, regionalPaidCaps = false, regionalPrepaidBalance = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -13,6 +13,7 @@ async function openFixture(t, { regionalPreview = false, regionalConsent = false
       "import.meta.env.VITE_REGIONAL_MANDATE_CONSENT_TEST_ENABLED": JSON.stringify(String(regionalConsent)),
       "import.meta.env.VITE_REGIONAL_PAID_CAP_SETTINGS_TEST_ENABLED": JSON.stringify(String(regionalPaidCaps)),
       "import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED": JSON.stringify(String(regionalPaidHistory)),
+      "import.meta.env.VITE_REGIONAL_PREPAID_BALANCE_TEST_ENABLED": JSON.stringify(String(regionalPrepaidBalance)),
     },
     plugins: [{
       name: "billing-owner-access-fixture",
@@ -1728,4 +1729,51 @@ test("regional spending caps keep the exact quote revision, retry once, and requ
   assert.equal(await panel.count(), 0);
   assert.equal(writes[3].expectedPolicyRequestId, concurrentRevision);
   assert.ok(writes[3].requestId !== writes[2].requestId);
+});
+
+
+test("regional prepaid balance separates blocked and held credits and hides on revocation", { timeout: 120000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalPrepaidBalance: true });
+  const balance = {
+    contractRequestId: "12425c05-6d6b-443a-ba44-4482b4c55e32", commercialVersion: "credit-subscription-usd-v1",
+    currency: "USD", usagePriceVersion: "credit-recharge-usd-v1", postedTokens: "1609", availableTokens: "0",
+    heldTokens: "501", consumedTokens: "103", adjustmentBlockedTokens: "1000", reviewBlockedTokens: "5"
+  };
+  let reads = 0;
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.route("**/api/**", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (path !== "/api/subscriptions/fixture/regional-prepaid-balance") return route.fulfill({ status: 404 });
+    assert.equal(req.method(), "GET");
+    assert.ok(req.headers().authorization?.startsWith("Bearer "));
+    if (++reads === 1) return route.fulfill({ json: { balance } });
+    if (reads === 2) return route.fulfill({ json: { balance: { ...balance, availableTokens: "1000" } } });
+    return route.fulfill({ status: 403, json: { error: "workspace_access_denied" } });
+  });
+
+  await page.goto(url, { waitUntil: "commit", timeout: 25000 });
+  const panel = page.getByRole("region", { name: "Regional prepaid credit balance · Staging" });
+  await panel.getByText("Original billing currency USD.", { exact: false }).waitFor({ timeout: 45000 });
+  for (const [label, amount] of [
+    ["Available", "0"], ["Held for AI requests", "0.501"], ["Consumed", "0.103"],
+    ["Blocked by payment adjustments", "1"], ["Blocked pending review", "0.005"], ["Total posted", "1.609"]
+  ]) {
+    const entry = panel.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) });
+    assert.equal(await entry.locator("dd").innerText(), `${amount} credits`);
+  }
+  assert.equal(await panel.getByText(balance.contractRequestId).count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  const refresh = panel.getByRole("button", { name: "Refresh prepaid balance" });
+  await refresh.click();
+  await panel.getByRole("alert").filter({ hasText: "Could not verify the regional prepaid balance." }).waitFor();
+  assert.equal(await panel.locator("dl").count(), 0);
+  await refresh.click();
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(reads, 3);
 });

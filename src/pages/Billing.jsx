@@ -11,6 +11,7 @@ import { RegionalCreditPricingPreview } from '../components/RegionalCreditPricin
 import { RegionalMandateConsent } from '../components/RegionalMandateConsent';
 import { RegionalPaymentEvidence } from '../components/RegionalPaymentEvidence';
 import { RegionalSpendingCaps } from '../components/RegionalSpendingCaps';
+import { RegionalPrepaidBalance } from '../components/RegionalPrepaidBalance';
 import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -822,6 +823,8 @@ function TrialBilling({ brandId, onOwnerAccessDenied }) {
       void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
         .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
     }} />}
+    {onOwnerAccessDenied && brandId !== 'teviq' && import.meta.env.VITE_REGIONAL_PREPAID_BALANCE_TEST_ENABLED === 'true' &&
+      <RegionalPrepaidBalance brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {onOwnerAccessDenied && brandId !== 'teviq' && import.meta.env.VITE_REGIONAL_PAID_CAP_SETTINGS_TEST_ENABLED === 'true' &&
       <RegionalSpendingCaps brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {onOwnerAccessDenied && import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED === 'true' &&
