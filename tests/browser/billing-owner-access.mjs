@@ -44,6 +44,80 @@ async function openFixture(t) {
 const plan = { id: "starter-test-v1", name: "Starter", amount_paise: 99900, features: ["widget"] };
 const starter = { plans: [plan], consentVersion: "trial-test-v1" };
 
+test("a denied credit usage read revokes Billing before an older owner probe can confirm", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const planId = "credit-subscription-inr-v1";
+  const paidUntil = new Date(Date.now() + 86400000).toISOString();
+  let checks = 0;
+  let usageStatus = 200;
+  let balanceStatus = 200;
+  let balance = "750.501";
+
+  await page.route("**/api/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/owner-access")) {
+      if (++checks === 2) {
+        started.resolve();
+        await release.promise;
+      }
+      return route.fulfill({ status: 204 });
+    }
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: {
+      subscription: { id: "fixture-subscription", planId, amount: 99900, status: "active", paidUntil }
+    } });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { ...starter, plans: [{ ...plan, id: planId }] } });
+    if (path.endsWith("/credit-balance")) return balanceStatus === 200
+      ? route.fulfill({ json: { balance: {
+        mode: "paid", totalAvailableCredits: balance, reservedCredits: "0",
+        purchasedCredits: { available: balance, onHold: "0", retained: "0" }
+      } } }) : route.fulfill({ status: balanceStatus });
+    if (path.endsWith("/credit-usage")) return usageStatus === 200
+      ? route.fulfill({ json: { usage: { consumedCredits: "0", completedRequests: 0, pendingRequests: 0,
+        channels: { website: "0", whatsapp: "0", instagram: "0" }, daily: [] } } })
+      : route.fulfill({ status: usageStatus });
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(url);
+  const panel = page.getByRole("region", { name: "AI credit balance", exact: true });
+  const original = panel.getByText("750.501", { exact: true }).first();
+  await original.waitFor();
+  const dateRange = panel.getByRole("combobox", { name: "Usage range" });
+  usageStatus = 503;
+  await dateRange.selectOption("7");
+  await panel.getByRole("alert").filter({ hasText: "Could not load credit usage." }).waitFor();
+  assert.equal(await original.isVisible(), true);
+
+  try {
+    await page.clock.fastForward(30001);
+    await started.promise;
+    usageStatus = 403;
+    await dateRange.selectOption("90");
+    await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+    assert.equal(await panel.count(), 0);
+  } finally {
+    release.resolve();
+  }
+  await page.clock.runFor(100);
+  assert.equal(await panel.count(), 0);
+  assert.equal(checks, 2);
+
+  usageStatus = 200;
+  balance = "125.75";
+  await page.getByRole("button", { name: "Check billing access again" }).click();
+  await panel.getByText("125.75", { exact: true }).first().waitFor();
+  assert.equal(await original.count(), 0);
+  assert.equal(checks, 3);
+
+  balanceStatus = 401;
+  await panel.getByRole("button", { name: "Refresh credits" }).click();
+  await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(checks, 3);
+});
+
 test("a pending credit recharge after reload resumes only its reviewed unpaid order", { timeout: 20000 }, async t => {
   const { page, url } = await openFixture(t);
   await page.addInitScript(() => {

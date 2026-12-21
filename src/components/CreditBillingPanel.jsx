@@ -10,34 +10,38 @@ import { CreditNotifications } from './CreditNotifications';
 
 const button = 'rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50';
 
-export function CreditBillingPanel({ brandId, paidThrough }) {
+export function CreditBillingPanel({ brandId, paidThrough, onOwnerAccessDenied }) {
   const [snapshot, setSnapshot] = useState({ data: null, status: 'loading' });
   const [report, setReport] = useState({ data: null, status: 'loading' });
   const [range, setRange] = useState(30);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const request = new AbortController();
     setSnapshot({ data: null, status: 'loading' });
-    api.creditBalance(brandId).then(({ balance }) => {
-      if (active) setSnapshot({ data: balance, status: 'ready' });
-    }).catch(() => {
-      if (active) setSnapshot({ data: null, status: 'failed' });
+    api.creditBalance(brandId, request.signal).then(({ balance }) => {
+      if (!request.signal.aborted) setSnapshot({ data: balance, status: 'ready' });
+    }).catch(error => {
+      if (request.signal.aborted) return;
+      if ([401, 403].includes(error.status)) onOwnerAccessDenied?.();
+      setSnapshot({ data: null, status: 'failed' });
     });
-    return () => { active = false; };
-  }, [brandId, revision]);
+    return () => request.abort();
+  }, [brandId, onOwnerAccessDenied, revision]);
 
   useEffect(() => {
-    let active = true;
+    const request = new AbortController();
     const { from, to } = billingRange(range);
     setReport({ data: null, status: 'loading' });
-    api.creditUsage(brandId, from, to).then(({ usage }) => {
-      if (active) setReport({ data: usage, status: 'ready' });
-    }).catch(() => {
-      if (active) setReport({ data: null, status: 'failed' });
+    api.creditUsage(brandId, from, to, request.signal).then(({ usage }) => {
+      if (!request.signal.aborted) setReport({ data: usage, status: 'ready' });
+    }).catch(error => {
+      if (request.signal.aborted) return;
+      if ([401, 403].includes(error.status)) onOwnerAccessDenied?.();
+      setReport({ data: null, status: 'failed' });
     });
-    return () => { active = false; };
-  }, [brandId, range, revision]);
+    return () => request.abort();
+  }, [brandId, onOwnerAccessDenied, range, revision]);
 
   function refresh() { setRevision(value => value + 1); }
 
