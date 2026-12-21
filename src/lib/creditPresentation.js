@@ -80,6 +80,13 @@ export function formatBillingDate(value) {
   return `${dateTime.format(new Date(value))} IST`;
 }
 
+export function upcomingDebitLabel(debit, now = Date.now()) {
+  if (!debit || !(Date.parse(debit.at) > now)) return null;
+  if (debit.kind === 'first_charge') return 'First scheduled charge';
+  if (debit.kind === 'renewal') return 'Next scheduled renewal';
+  return null;
+}
+
 export function groupCreditUsage(daily, interval) {
   const groups = new Map();
   for (const { day, credits } of daily) {

@@ -3,7 +3,7 @@ import { Wallet } from "lucide-react";
 import { api } from "../services/api";
 import {
   billingRange, creditBalanceWarning, creditUnits, estimateConversations, formatBillingDate,
-  formatCredits, formatCreditUnits, includedUsagePercentage
+  formatCredits, formatCreditUnits, includedUsagePercentage, upcomingDebitLabel
 } from "../lib/creditPresentation";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 
@@ -122,11 +122,11 @@ export function CreditOverview({ brandId }) {
     </header>
     {status === "checking" && <p role="status" className="text-sm text-muted">Refreshing credits…</p>}
     {status === "failed" && <p role="alert" className="text-sm text-muted">Could not load credit details.</p>}
-    {summary && <CreditSummary {...summary} />}
+    {summary && <CreditSummary {...summary} brandId={brandId} onAccessDenied={() => setSummary(null)} />}
   </section>;
 }
 
-function CreditSummary({ balance, conversations }) {
+function CreditSummary({ balance, conversations, brandId, onAccessDenied }) {
   const warning = creditBalanceWarning(balance);
   const included = balance.includedCredits;
   const estimate = estimateConversations(balance.totalAvailableCredits, conversations?.averageCredits);
@@ -158,6 +158,7 @@ function CreditSummary({ balance, conversations }) {
       <p className="text-muted">{formatCreditUnits(creditUnits(included.used) + creditUnits(included.purchasedUsed))} credits used in this period</p>
     </div>}
     {balance.mode === "paid" && balance.paidThrough && <p className="text-sm text-muted">Verified paid access through {formatBillingDate(balance.paidThrough)}</p>}
+    {["trial", "paid"].includes(balance.mode) && <CreditDebitSchedule brandId={brandId} onAccessDenied={onAccessDenied} />}
     {balance.mode === "grace" && balance.graceEndsAt && <p className="text-sm text-muted">Purchased credits can be used until {formatBillingDate(balance.graceEndsAt)} during renewal grace.</p>}
     {balance.mode === "inactive" && <p className="text-sm text-muted">AI credit spending is paused. {formatCredits(balance.purchasedCredits.retained)} purchased credits remain saved for eligible access.</p>}
     {conversations ? <div className="border-t border-line pt-3">
@@ -173,6 +174,46 @@ function CreditSummary({ balance, conversations }) {
       ? <CreditWarning warning={warning} balance={balance} billingHref={billingHref} billingLabel={billingLabel} />
       : <a href={billingHref} className={billingLinkClass}>{billingLabel}</a>}
   </>;
+}
+
+function CreditDebitSchedule({ brandId, onAccessDenied }) {
+  const requestRef = useRef(null);
+  const [result, setResult] = useState({ state: "idle" });
+
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  async function checkSchedule() {
+    if (requestRef.current) return;
+    const request = startWorkspaceAccessCheck(() => {
+      requestRef.current = null;
+      setResult({ state: "failed" });
+    });
+    requestRef.current = request;
+    setResult({ state: "loading" });
+    try {
+      const { nextDebit } = await api.creditDebitSchedule(brandId, request.signal);
+      if (!request.signal.aborted) setResult({ state: "ready", nextDebit });
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if ([401, 403].includes(error.status)) onAccessDenied();
+      else setResult({ state: "failed" });
+    } finally {
+      request.finish();
+      if (requestRef.current === request) requestRef.current = null;
+    }
+  }
+
+  const label = upcomingDebitLabel(result.nextDebit);
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+    <button type="button" className={billingLinkClass} disabled={result.state === "loading"} onClick={checkSchedule}>
+      {result.state === "idle" ? "Check next debit" : "Refresh next debit"}
+    </button>
+    {result.state === "loading" && <p role="status" className="text-muted">Checking Razorpay…</p>}
+    {result.state === "failed" && <p role="alert" className="text-muted">Could not verify the next debit. Try again.</p>}
+    {result.state === "ready" && <p role="status" className="text-muted">{label
+      ? <>{label} · <time dateTime={result.nextDebit.at}>{formatBillingDate(result.nextDebit.at)}</time></>
+      : "No upcoming debit is confirmed."}</p>}
+  </div>;
 }
 
 function CreditWarning({ warning, balance, billingHref, billingLabel }) {

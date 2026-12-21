@@ -138,8 +138,11 @@ test("Overview shows exact credits and reconciled activity, and clears them afte
   let balanceStatus = 200;
   let usageStatus = 503;
   let usageReads = 0;
+  let scheduleStatus = 200;
+  let scheduleReads = 0;
   let mode = "paid";
   const boundary = new Date(Date.now() + 86400000).toISOString();
+  let nextDebit = { kind: "renewal", at: boundary };
   await page.route("**/api/**", route => {
     const request = route.request();
     const api = new URL(request.url());
@@ -166,6 +169,12 @@ test("Overview shows exact credits and reconciled activity, and clears them afte
         ai: 12, human: 4, aiReplies: 28, humanReplies: 9, averageCredits: "7.5"
       } } } });
     }
+    if (api.pathname === "/api/wallet/fixture/credit-debit-schedule") {
+      assert.equal(request.headers().authorization, "Bearer fixture-billing-owner");
+      scheduleReads += 1;
+      if (scheduleStatus !== 200) return route.fulfill({ status: scheduleStatus });
+      return route.fulfill({ json: { nextDebit } });
+    }
     return route.fulfill({ status: 404 });
   });
 
@@ -179,6 +188,21 @@ test("Overview shows exact credits and reconciled activity, and clears them afte
   assert.equal(await overview.getByRole("progressbar", { name: "Included credits used" }).getAttribute("value"), "25.02");
   assert.ok(await overview.evaluate(node => node.scrollWidth <= node.clientWidth));
   assert.equal(await overview.getByRole("link", { name: "Recharge credits" }).getAttribute("href"), "/billing#credit-recharge");
+  assert.equal(scheduleReads, 0);
+  await overview.getByRole("button", { name: "Check next debit" }).click();
+  const renewal = overview.getByRole("status").filter({ hasText: "Next scheduled renewal" });
+  await renewal.waitFor();
+  assert.equal(await renewal.locator("time").getAttribute("datetime"), boundary);
+  assert.equal(scheduleReads, 1);
+  scheduleStatus = 503;
+  await overview.getByRole("button", { name: "Refresh next debit" }).click();
+  await overview.getByRole("alert").getByText("Could not verify the next debit. Try again.").waitFor();
+  assert.equal(await renewal.count(), 0);
+  scheduleStatus = 200;
+  nextDebit = { kind: "renewal", at: new Date(Date.now() - 1000).toISOString() };
+  await overview.getByRole("button", { name: "Refresh next debit" }).click();
+  await overview.getByRole("status").getByText("No upcoming debit is confirmed.").waitFor();
+  assert.equal(await renewal.count(), 0);
 
   balanceStatus = 503;
   await page.clock.fastForward(61000);
@@ -195,11 +219,13 @@ test("Overview shows exact credits and reconciled activity, and clears them afte
   assert.match(activity, /Team replies\s*9/);
   await overview.getByText(/Verified paid access through/).waitFor();
   const usageReadsAfterRetry = usageReads;
+  assert.equal(await renewal.count(), 0);
 
   mode = "grace";
   await page.clock.fastForward(61000);
   await overview.getByText(/during renewal grace/).waitFor();
   assert.equal(await overview.getByRole("progressbar").count(), 0);
+  assert.equal(await overview.getByRole("button", { name: "Check next debit" }).count(), 0);
   assert.equal(await overview.getByText(/Verified paid access through/).count(), 0);
   assert.equal(usageReads, usageReadsAfterRetry);
 
@@ -1156,6 +1182,7 @@ test("credit payment methods separate card history, require an explicit update a
     if (path.endsWith("/owner-access")) return route.fulfill({ status: allowed ? 204 : 403 });
     if (path.endsWith("/credit-payment-method")) return route.fulfill({ json:{
       status:recoveryUrl ? "payment_due" : "active", method, lastPayment:{ method:"card", last4:"0291", network:"Visa", paidAt },
+      nextDebit:recoveryUrl ? null : {kind:"renewal",at:paidUntil},
       supportedMethods:["card","upi"], canChangeCard:!recoveryUrl && method==="card", recoveryUrl, managedByOtherOwner:false
     } });
     if (path.endsWith("/credit-payment-method/card-checkout")) {
@@ -1183,6 +1210,8 @@ test("credit payment methods separate card history, require an explicit update a
   await page.getByText("Subscription payment method", { exact:true }).click();
   const paymentPanel = page.locator("details").filter({ has:page.locator("summary").getByText("Subscription payment method", { exact:true }) });
   await paymentPanel.getByText("Visa ending in 0291", { exact:true }).waitFor();
+  await paymentPanel.getByText("Next scheduled renewal", { exact:true }).waitFor();
+  assert.equal(await paymentPanel.locator("time").getAttribute("datetime"),paidUntil);
   if (process.env.CREDIT_PAYMENT_METHOD_SCREENSHOT) {
     await paymentPanel.screenshot({ path:process.env.CREDIT_PAYMENT_METHOD_SCREENSHOT });
   }
@@ -1226,6 +1255,7 @@ test("credit payment methods separate card history, require an explicit update a
   await page.reload();
   const recoveryLink = paymentPanel.getByRole("link", { name:"Open Razorpay payment recovery" });
   await recoveryLink.waitFor();
+  assert.equal(await paymentPanel.getByText("Next scheduled renewal", { exact:true }).count(),0);
   assert.equal(await recoveryLink.getAttribute("href"),recoveryUrl);
   assert.equal(await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).count(),0);
   assert.equal(checkoutPrepares,2);

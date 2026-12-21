@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
-import { formatBillingDate } from '../lib/creditPresentation';
+import { formatBillingDate, upcomingDebitLabel } from '../lib/creditPresentation';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 
@@ -29,6 +29,7 @@ export function CreditSubscriptionPaymentMethod({
   const methodCheckout = useRef(null);
   const shouldLoad = started || needsRecovery;
   const snapshotKey = [subscription.providerSubscriptionId, subscription.status, subscription.paidUntil,
+    subscription.accessStartedAt, subscription.firstChargeAt, subscription.retryRequired,
     subscription.cancelRequested, subscription.cancelled, subscription.reviewRequired,
     subscription.renewalChargeReviewRequired, subscription.subscriptionRefundReviewRequired].join(':');
 
@@ -37,7 +38,7 @@ export function CreditSubscriptionPaymentMethod({
     const request = startWorkspaceAccessCheck(() => setView({ status: 'failed' }), 30000);
     setView({ status: 'loading' });
     api.creditPaymentMethod(brandId, { signal: request.signal }).then(details => {
-      if (!request.signal.aborted) setView({ status: 'ready', details });
+      if (!request.signal.aborted) setView({ status: 'ready', details, snapshotKey });
     }).catch(() => {
       if (!request.signal.aborted) setView({ status: 'failed' });
     }).finally(request.finish);
@@ -104,8 +105,9 @@ export function CreditSubscriptionPaymentMethod({
     }
   }
 
-  const details = view.details;
+  const details = view.snapshotKey === snapshotKey ? view.details : null;
   const payment = details?.lastPayment;
+  const debitLabel = upcomingDebitLabel(details?.nextDebit);
   return <details open={needsRecovery || undefined} className="rounded-2xl border border-line bg-panel p-4 text-ink sm:p-5"
     onToggle={event => { if (event.currentTarget.open) setStarted(true); }}>
     <summary className="cursor-pointer font-semibold">Subscription payment method</summary>
@@ -118,6 +120,10 @@ export function CreditSubscriptionPaymentMethod({
           <div><dt className="text-muted">Current AutoPay method</dt><dd className="font-medium">
             {details.method ? methods[details.method] : 'Details unavailable'}
           </dd></div>
+          {debitLabel && <div>
+            <dt className="text-muted">{debitLabel}</dt>
+            <dd className="font-medium"><time dateTime={details.nextDebit.at}>{formatBillingDate(details.nextDebit.at)}</time></dd>
+          </div>}
           {payment && <div className="sm:col-span-2">
             <dt className="text-muted">Last verified payment on this AutoPay</dt>
             <dd className="font-medium">{payment.network || methods[payment.method]}{payment.last4 && ` ending in ${payment.last4}`}</dd>
