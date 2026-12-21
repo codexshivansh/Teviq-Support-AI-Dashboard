@@ -453,6 +453,11 @@ export const api = {
       requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ terms }), signal
     });
   },
+  regionalPaymentEvidence(brandId, { signal } = {}) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-payment-evidence`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
   regionalCreditPricingPreview(signal) {
     return request('/api/checkout-plans?offer=regional-credit-preview-v1', { cache: 'no-store', signal });
   },

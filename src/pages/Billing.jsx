@@ -9,6 +9,7 @@ import { WalletUsagePanel } from '../components/WalletUsagePanel';
 import { CreditBillingPanel } from '../components/CreditBillingPanel';
 import { RegionalCreditPricingPreview } from '../components/RegionalCreditPricingPreview';
 import { RegionalMandateConsent } from '../components/RegionalMandateConsent';
+import { RegionalPaymentEvidence } from '../components/RegionalPaymentEvidence';
 import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -820,6 +821,8 @@ function TrialBilling({ brandId, onOwnerAccessDenied }) {
       void api.subscriptionStatus(brandId).then(status => setSubscription(status.subscription))
         .catch(() => setMessage('The upgrade is verified. Refresh billing status to reload the plan summary.'));
     }} />}
+    {onOwnerAccessDenied && import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED === 'true' &&
+      <RegionalPaymentEvidence brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {subscription && !creditPlan ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Verified payments</h2>
       <p className="mt-1 text-muted">Monthly payments appear here after verification.</p>
