@@ -6,6 +6,7 @@ import { AllocatedGroqAmounts } from "../components/GroqWorkspaceAllocations";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { DelegatedPlatformInvitations, PlatformInvitationDelegations } from "../components/PlatformInvitationDelegations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
+import { WorkspaceRegionalFundedUsageReview } from "../components/WorkspaceRegionalFundedUsageReview";
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
 import { ScopedWalletRefund, WalletRefundPermission } from "../components/ScopedWalletRefund";
 import { useVisibleTab } from "../hooks/useVisibleTab";
@@ -943,6 +944,9 @@ function WorkspaceSetupStatus({ brandId, onClose, role }) {
       {role === "platform_owner" && <>
         <WorkspaceLedger brandId={brandId} ledger={prepaidWalletLedger} />
         <WorkspaceFundedUsageReview brandId={brandId} />
+        {import.meta.env.VITE_REGIONAL_FUNDED_USAGE_REVIEW_TEST_ENABLED === "true" && brandId !== "teviq" &&
+          <WorkspaceRegionalFundedUsageReview key={brandId} brandId={brandId} scopeExpiresAt={setup.scopeExpiresAt}
+            platformErrorText={errorText} />}
       </>}
       {role === "platform_owner" && (setup.inboxReview?.whatsapp || setup.inboxReview?.instagram) &&
         <PlatformDeliveryRetry workspace={setup} />}
