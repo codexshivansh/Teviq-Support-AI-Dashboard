@@ -4,11 +4,12 @@ import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
+import { formatCreditUnits } from '../lib/creditPresentation';
 import { formatWalletCredit as money } from '../lib/formatWalletCredit';
 import { formatSpendingCap, parseSpendingCap } from '../lib/spendingCaps';
 import { WalletAutoTopupPanel } from './WalletAutoTopupPanel';
 
-function tokens(value) { return new Intl.NumberFormat('en-IN').format(BigInt(value || '0')); }
+const credits = value => formatCreditUnits(BigInt(value ?? 0));
 function localDay(value) {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value);
   const byType = Object.fromEntries(parts.map(part => [part.type, part.value]));
@@ -17,11 +18,11 @@ function localDay(value) {
 function date(value) { return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }); }
 
 const usageMessages = {
-  50: 'Half your included tokens have been used.',
-  80: 'You have used 80% or more of your included tokens.',
-  90: 'You are close to your included token limit.',
-  95: 'Your included tokens are almost exhausted.',
-  100: 'Your included tokens for this cycle are exhausted.'
+  50: 'Half your included credits have been used.',
+  80: 'You have used 80% or more of your included credits.',
+  90: 'You are close to your included credit limit.',
+  95: 'Your included credits are almost exhausted.',
+  100: 'Your included credits for this cycle are exhausted.'
 };
 
 const fundingAlertMessages = {
@@ -181,19 +182,19 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
     } finally { setRechargeBusy(false); }
   }
   const funding = wallet ? walletUsageStatus(wallet) : null;
-  return <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label={trialOnly ? "Trial token usage" : "Token usage and prepaid balance"}>
+  return <section className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink" aria-label={trialOnly ? "Trial credit usage" : "Credit usage and prepaid balance"}>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">{trialOnly ? "Trial token usage" : "Token usage & prepaid balance"}</h2></div>
+      <div><h2 className="text-xl font-semibold">{trialOnly ? "Trial credit usage" : "Credit usage & prepaid balance"}</h2></div>
       <button type="button" onClick={() => refresh(value => value + 1)} disabled={loading}
         className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Refresh</button>
     </div>
     {loading && <p role="status" className="mt-5 flex items-center gap-3"><span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />Loading wallet details…</p>}
     {error && !loading && <p role="alert" className="mt-5 text-amber-700 dark:text-amber-300">{error}</p>}
     {wallet && !loading && !error && <>
-      {!trialOnly && wallet.prepaidSpendHold && <p role="alert" className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">A prepaid payment needs review. Additional prepaid-funded AI usage is paused; contact Teviq support. Included tokens remain available while your plan allows them.</p>}
+      {!trialOnly && wallet.prepaidSpendHold && <p role="alert" className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">A prepaid payment needs review. Additional prepaid-funded AI usage is paused; contact Teviq support. Included credits remain available while your plan allows them.</p>}
       {wallet.mode === 'grace' && <p className="mt-5 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3">
         {wallet.graceEndsAt ? <>Renewal grace ends {new Date(wallet.graceEndsAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST. </> : 'Renewal grace is active. '}
-        The previous cycle’s included tokens have expired. Eligible AI requests can use prepaid credit within your spending limits until grace ends.
+        The previous cycle’s included credits have expired. Eligible AI requests can use prepaid credit within your spending limits until grace ends.
       </p>}
       {wallet.mode === 'inactive' && !trialOnly && <p className="mt-5 rounded-xl border border-line p-3">AI automation is paused until eligible paid access is verified. Your prepaid credit is preserved.</p>}
       {funding.includedThreshold !== null && <div role="status" className="mt-5 rounded-xl border border-line p-3">
@@ -216,13 +217,13 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
           : 'There is no available prepaid balance.'}</p>
         {wallet.manualRechargeAvailable && <a href="#wallet-recharge" className="mt-2 inline-block font-semibold underline">Add prepaid balance</a>}
       </div>}
-      {funding.includedFullyReserved && <p className="mt-3 text-muted">Remaining included tokens are reserved for ongoing requests.</p>}
+      {funding.includedFullyReserved && <p className="mt-3 text-muted">Remaining included credits are reserved for ongoing requests.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {!trialOnly && <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p>
-          {wallet.prepaidRateSubpaisePerMillion && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerMillion)} per million prepaid tokens</p>}
+          {wallet.prepaidRateSubpaisePerMillion && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerMillion)} per 1,000 credits of prepaid AI usage</p>}
         </div>}
-        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included tokens remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? tokens(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${tokens(wallet.cycle.includedUsed)} used of ${tokens(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active included-token cycle'}</p>
-          {funding.includedPercent !== null && <progress className="mt-3 w-full accent-indigo-600" max={100} value={funding.includedPercent} aria-label="Included tokens used" />}
+        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included credits remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? credits(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${credits(wallet.cycle.includedUsed)} used of ${credits(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active credit cycle'}</p>
+          {funding.includedPercent !== null && <progress className="mt-3 w-full accent-indigo-600" max={100} value={funding.includedPercent} aria-label="Included credits used" />}
         </div>
       </div>
       {wallet.usageAlerts?.length > 0 && <details className="mt-5 rounded-2xl border border-line p-4">
@@ -235,24 +236,24 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
           </li>)}
         </ul>
       </details>}
-      <div className="mt-5 rounded-2xl border border-line p-4" aria-label="Token usage breakdown">
+      <div className="mt-5 rounded-2xl border border-line p-4" aria-label="Credit usage breakdown">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="font-semibold">Usage by channel</h3><p className="mt-1 text-muted">Settled AI tokens only. Pending and unknown requests are shown separately.</p></div>
+          <div><h3 className="font-semibold">Usage by channel</h3><p className="mt-1 text-muted">Usage shows settled AI credits. Pending and unknown requests are shown separately.</p></div>
           <label className="text-muted">Time range <select value={usageRange} onChange={event => setUsageRange(event.target.value)} className="ml-2 rounded-xl border border-line bg-panel px-3 py-2 text-ink"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label>
         </div>
         {usageLoading && <p role="status" className="mt-4">Loading usage…</p>}
         {usageError && !usageLoading && <p role="alert" className="mt-4 text-amber-700 dark:text-amber-300">{usageError}</p>}
         {usage && !usageLoading && <>
-          <p className="mt-4 text-2xl font-semibold">{tokens(usage.totalTokens)} <span className="text-sm font-normal text-muted">tokens · {usage.completedRequests} settled requests</span></p>
+          <p className="mt-4 text-2xl font-semibold">{credits(usage.totalTokens)} <span className="text-sm font-normal text-muted">credits · {usage.completedRequests} settled requests</span></p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3" aria-label="Usage funding breakdown">
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Included plan tokens</p><p className="mt-1 text-lg font-semibold">{tokens(usage.funding.includedTokens)}</p></div>
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Prepaid tokens</p><p className="mt-1 text-lg font-semibold">{tokens(usage.funding.prepaidTokens)}</p><p className="text-muted">Credit used: {money(usage.funding.creditSpentSubpaise)}</p></div>
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Historical unclassified</p><p className="mt-1 text-lg font-semibold">{tokens(usage.funding.unclassifiedTokens)}</p><p className="text-muted">Earlier usage without a verified funding split.</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Included plan credits</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.includedTokens)}</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Prepaid usage credits</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.prepaidTokens)}</p><p className="text-muted">Credit used: {money(usage.funding.creditSpentSubpaise)}</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Historical unclassified</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.unclassifiedTokens)}</p><p className="text-muted">Earlier usage without a verified funding split.</p></div>
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">{[['widget', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']].map(([key, label]) => <div key={key} className="rounded-xl border border-line p-3"><p className="text-muted">{label}</p><p className="mt-1 text-lg font-semibold">{tokens(usage.channels[key])}</p></div>)}</div>
-          {usage.channels.unattributed !== '0' && <p className="mt-3 text-muted">Other or unattributed: {tokens(usage.channels.unattributed)} tokens</p>}
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">{[['widget', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']].map(([key, label]) => <div key={key} className="rounded-xl border border-line p-3"><p className="text-muted">{label}</p><p className="mt-1 text-lg font-semibold">{credits(usage.channels[key])}</p></div>)}</div>
+          {usage.channels.unattributed !== '0' && <p className="mt-3 text-muted">Other or unattributed: {credits(usage.channels.unattributed)} credits</p>}
           {usage.pendingRequests > 0 && <p className="mt-3 text-amber-700 dark:text-amber-300">{usage.pendingRequests} requests are pending or need review; their usage is not counted above yet.</p>}
-          <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{tokens(row.tokens)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
+          <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{credits(row.tokens)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
         </>}
       </div>
       {!trialOnly && billingTestAvailable() && (wallet.manualRechargeAvailable || openRecharge || rechargeId) && <div id="wallet-recharge" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">
@@ -280,7 +281,7 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
           <p className="mt-2 text-muted">Daily: {wallet.spendingCaps.dailyCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.dailyCapSubpaise)} · Billing cycle: {wallet.spendingCaps.cycleCapSubpaise === null ? 'No cap' : money(wallet.spendingCaps.cycleCapSubpaise)}</p>
           {wallet.spendingCapacity?.dailyRemainingSubpaise != null && <p className="mt-1 text-muted">Daily spending capacity remaining: {money(wallet.spendingCapacity.dailyRemainingSubpaise)}{wallet.spendingCapacity.dailyResetAt ? ` · resets ${date(wallet.spendingCapacity.dailyResetAt)} IST` : ''}</p>}
           {wallet.spendingCapacity?.cycleRemainingSubpaise != null && <p className="mt-1 text-muted">Billing-cycle spending capacity remaining: {money(wallet.spendingCapacity.cycleRemainingSubpaise)}</p>}
-          <p className="mt-1 text-muted">These limits apply only to prepaid-funded AI usage. Leave a field blank for no cap; enter 0 to block additional spending. Included tokens remain available.</p>
+          <p className="mt-1 text-muted">These limits apply only to prepaid-funded AI usage. Leave a field blank for no cap; enter 0 to block additional spending. Included credits remain available.</p>
           <form onSubmit={saveCaps} className="mt-4 grid gap-3 sm:grid-cols-3">
             <label className="space-y-1">Daily cap (₹)<input aria-label="Daily additional spending cap in rupees" inputMode="decimal" value={dailyCap} onChange={event => setDailyCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>
             <label className="space-y-1">Billing-cycle cap (₹)<input aria-label="Billing-cycle additional spending cap in rupees" inputMode="decimal" value={cycleCap} onChange={event => setCycleCap(event.target.value)} className="block w-full rounded-xl border border-line bg-panel px-3 py-2" placeholder="No cap" /></label>

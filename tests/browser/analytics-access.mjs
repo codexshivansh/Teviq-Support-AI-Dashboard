@@ -135,7 +135,7 @@ test("Growth report revocation clears contributor pages while ordinary Analytics
     assert.equal(route.request().headers().authorization, "Bearer fixture-session");
     if (url.pathname === "/api/analytics/fixture") return route.fulfill({ json: metrics });
     if (url.pathname === "/api/ai-trial/fixture") {
-      return route.fulfill({ json: { meteringEnabled: true, calls: 7, tokens, trial: null } });
+      return route.fulfill({ json: { meteringEnabled: true, calls: 7, tokens, trial: null, estimatedUsd: 10 } });
     }
     assert.equal(url.pathname, "/api/workspace-team/fixture/activity-analytics");
     if (url.searchParams.get("view") === "access") {
@@ -164,7 +164,9 @@ test("Growth report revocation clears contributor pages while ordinary Analytics
   const second = page.getByText("qa-second-contributor", { exact: true });
   const refresh = page.getByRole("button", { name: "Refresh team activity", exact: true });
   const loadMore = page.getByRole("button", { name: "Load more contributors", exact: true });
-  await page.getByText("4,132", { exact: true }).waitFor();
+  await page.getByText("AI credits today", { exact: false }).waitFor();
+  await page.getByText("4.132", { exact: true }).waitFor();
+  assert.equal(await page.getByText(/Estimated Groq cost/).count(), 0);
   await page.getByRole("button", { name: "View team activity", exact: true }).click();
   await first.waitFor();
   await loadMore.click();
@@ -178,7 +180,7 @@ test("Growth report revocation clears contributor pages while ordinary Analytics
   tokens = 5418;
   await page.clock.fastForward(30001);
   await page.getByRole("alert").getByText(/authorized Growth teams/).waitFor();
-  await page.getByText("5,418", { exact: true }).waitFor();
+  await page.getByText("5.418", { exact: true }).waitFor();
   assert.equal(await first.count(), 0);
   assert.equal(await second.count(), 0);
   assert.equal(await metric.count(), 1);

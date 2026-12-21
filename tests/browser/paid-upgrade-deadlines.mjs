@@ -34,6 +34,10 @@ async function authorize(page) {
 
 test('an expired draft requires a fresh quote and fresh consent', async t => {
   const page = await openQuote(t);
+  await page.getByText('1,080', { exact: true }).waitFor();
+  await page.getByText('2,078.5', { exact: true }).waitFor();
+  await page.getByText('1 used, 0.5 reserved, 998.5 available now', { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /\btokens?\b/i);
   await page.getByRole('checkbox').check();
   await page.clock.fastForward(600_001);
   await page.getByRole('button', { name: 'Get fresh quote for Standard' }).click();

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatCreditUnits } from '../lib/creditPresentation';
 import { api } from '../services/api';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 
 const money = paise => (paise / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
-const tokens = value => BigInt(value).toLocaleString('en-IN');
 const date = value => new Date(value).toLocaleString('en-IN', {
   timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'
 }) + ' IST';
@@ -62,9 +62,9 @@ function QuoteSummary({ quote, usage, paymentExpiresAt }) {
         <dd className="text-muted">{money(quote.subtotalPaise)} for the rest of this cycle + {money(quote.taxPaise)} tax</dd></div>
       <div><dt className="text-muted">Next monthly charge</dt><dd className="font-semibold">{money(quote.nextMonthlyPaise)}</dd>
         <dd>{date(quote.renewalAt)}</dd></div>
-      <div><dt className="text-muted">Included tokens added this cycle</dt><dd className="font-semibold">{tokens(quote.includedTokenIncrement)}</dd></div>
-      {usage && <div><dt className="text-muted">Estimated available after upgrade</dt><dd className="font-semibold">{tokens(usage.projectedAvailable)}</dd>
-        <dd className="text-muted">{tokens(usage.used)} used, {tokens(usage.reserved)} reserved, {tokens(usage.available)} available now</dd></div>}
+      <div><dt className="text-muted">Included credits added this cycle</dt><dd className="font-semibold">{formatCreditUnits(BigInt(quote.includedTokenIncrement))}</dd></div>
+      {usage && <div><dt className="text-muted">Estimated credits available after upgrade</dt><dd className="font-semibold">{formatCreditUnits(BigInt(usage.projectedAvailable))}</dd>
+        <dd className="text-muted">{formatCreditUnits(BigInt(usage.used))} used, {formatCreditUnits(BigInt(usage.reserved))} reserved, {formatCreditUnits(BigInt(usage.available))} available now</dd></div>}
     </dl>
     {paymentExpiresAt && <p className="text-muted">Payment link expires {date(paymentExpiresAt)}.</p>}
   </>;
@@ -287,7 +287,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
       {!terminal && <QuoteSummary quote={upgrade.quote} paymentExpiresAt={upgrade.paymentExpiresAt} />}
       {stage === 'applied' && <dl className="grid gap-3 sm:grid-cols-2">
         <div><dt className="text-muted">Verified upgrade payment</dt><dd>{money(upgrade.quote.totalPaise)} for {upgrade.quote.targetPlan}</dd></div>
-        <div><dt className="text-muted">Included tokens added</dt><dd>{tokens(upgrade.quote.includedTokenIncrement)}</dd></div>
+        <div><dt className="text-muted">Included credits added</dt><dd>{formatCreditUnits(BigInt(upgrade.quote.includedTokenIncrement))}</dd></div>
         <div><dt className="text-muted">Renewal agreed at upgrade</dt><dd>{money(upgrade.quote.nextMonthlyPaise)} on {date(upgrade.quote.renewalAt)}</dd></div>
       </dl>}
       {(stage === 'authorize' || stage === 'payment') && <p>
@@ -315,7 +315,7 @@ export function PaidUpgradePanel({ brandId, targetPlan, onApplied }) {
     </>}
     {canSelect && !selectedDraft && <button type="button" className={primary} disabled={busy} onClick={requestQuote}>Get exact quote for {targetPlan.name}</button>}
     {canSelect && selectedDraft && expired && <>
-      <p role="status">This quote has expired. Get a fresh quote to review the updated amount and token allowance.</p>
+      <p role="status">This quote has expired. Get a fresh quote to review the updated amount and credit allowance.</p>
       <button type="button" className={primary} disabled={busy} onClick={requestQuote}>Get fresh quote for {targetPlan.name}</button>
     </>}
     {canSelect && selectedDraft && !expired && <>

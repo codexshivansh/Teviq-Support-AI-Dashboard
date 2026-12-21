@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rememberPurchase } from '../services/billingJourney';
 import { api } from '../services/api';
+import { formatCreditUnits } from '../lib/creditPresentation';
 import { billingTestAvailable } from '../lib/billingTest';
 import { workspaceTeamAvailable } from '../lib/workspaceTeam';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
@@ -756,7 +757,7 @@ function TrialBilling({ brandId }) {
           {downgradePlan && <>
             <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>
             {Number.isSafeInteger(downgradePlan.included_tokens_per_paid_cycle) &&
-              <p>{downgradePlan.included_tokens_per_paid_cycle.toLocaleString('en-IN')} included tokens per paid cycle.</p>}
+              <p>{formatCreditUnits(BigInt(downgradePlan.included_tokens_per_paid_cycle))} included credits per paid cycle.</p>}
           </>}
           <p className="mt-2">{isPaidPeriod ? <>Your current plan remains available until {paidUntil} IST. </> : null}The lower plan starts after Teviq verifies the next cycle’s payment.</p>
           {awaitingScheduledPayment && <p role="status" className="mt-2">{downgradePaymentFailed
@@ -777,12 +778,12 @@ function TrialBilling({ brandId }) {
     </div> : null}
     {subscription && isPaidPeriod && ['active', 'authenticated'].includes(subscription.status) && !renewal?.activeDowngrade && quotePlans.length > 0 ? <div className="rounded-3xl border border-line bg-panel p-6 text-sm text-ink">
       <h2 className="text-lg font-semibold">Explore another plan</h2>
-      <p className="mt-2 text-muted">Preview how a change would affect your bill and included tokens. Final payment and AutoPay terms will be shown before you confirm a change.</p>
+      <p className="mt-2 text-muted">Preview how a change would affect your bill and included credits. Final payment and AutoPay terms will be shown before you confirm a change.</p>
       <div className="mt-4 flex flex-wrap gap-3"><select aria-label="Target plan" disabled={busy || refundNeedsReview} value={targetPlanId} onChange={event => { setTargetPlanId(event.target.value); setPlanChangeEstimate(null); }} className="rounded-xl border border-line bg-panel px-4 py-2"><option value="">Choose a plan</option>{quotePlans.map(plan => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select><button type="button" disabled={busy || !targetPlanId || subscription.reviewRequired || refundNeedsReview || subscription.cancelRequested} onClick={previewPlanChange} className="rounded-xl border border-line px-4 py-2 disabled:opacity-50">Preview estimate</button></div>
       {currentQuote ? <div className="mt-3" role="status">
         {currentQuote.direction === 'upgrade' && currentQuote.proration ? <>
           <p>Estimated upgrade subtotal for the rest of this cycle: ₹{(currentQuote.proration.estimatedAdditionalBasePaise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 })}.</p>
-          <p>Included tokens added this cycle: {currentQuote.proration.includedTokenIncrement.toLocaleString('en-IN')}.</p>
+          <p>Included credits added this cycle: {formatCreditUnits(BigInt(currentQuote.proration.includedTokenIncrement))}.</p>
           {planChangeEstimate.usage ? <dl className="my-3 grid gap-2 sm:grid-cols-2">
             {[
               ['Used this cycle', planChangeEstimate.usage.used],
@@ -791,7 +792,7 @@ function TrialBilling({ brandId }) {
               ['Estimated available after upgrade', planChangeEstimate.usage.projectedAvailable]
             ].map(([label, count]) => <div key={label}>
               <dt className="text-muted">{label}</dt>
-              <dd className="font-semibold">{BigInt(count).toLocaleString('en-IN')} tokens</dd>
+              <dd className="font-semibold">{formatCreditUnits(BigInt(count))} credits</dd>
             </div>)}
           </dl> : <p>Current cycle usage is unavailable.</p>}
           <p>Current billing period ends {paidUntil} IST.</p>
@@ -801,7 +802,7 @@ function TrialBilling({ brandId }) {
         {currentQuote.direction === 'downgrade' && <>
           <p>Your current paid period ends {paidUntil} IST. The lower plan starts after Teviq verifies the next payment.</p>
           {Number.isSafeInteger(currentQuote.targetIncludedTokensPerPaidCycle) &&
-            <p>{currentQuote.targetIncludedTokensPerPaidCycle.toLocaleString('en-IN')} included tokens in the next paid cycle.</p>}
+            <p>{formatCreditUnits(BigInt(currentQuote.targetIncludedTokensPerPaidCycle))} included credits in the next paid cycle.</p>}
         </>}
         {Number.isSafeInteger(currentQuote.targetMonthlyBasePaise) ? <p>New monthly base price: ₹{(currentQuote.targetMonthlyBasePaise / 100).toLocaleString('en-IN')}.</p> : null}
         <p>{planChangeEstimate.message}</p>

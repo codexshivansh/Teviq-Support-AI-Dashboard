@@ -138,7 +138,7 @@ export function ChannelReviewQueue({ brandId, isTeviqAdmin, teamMode }) {
   return <details className="mb-5 shrink-0 rounded-2xl border border-line bg-white/70 p-4 text-ink dark:bg-white/5">
     <summary className="cursor-pointer text-sm font-semibold">Delivery review {queue.items.length ? `(${queue.items.length}${queue.nextCursor ? '+' : ''})` : ''}{error ? ' — unavailable' : ''}</summary>
     <div className="mt-3 max-h-80 space-y-3 overflow-y-auto">
-      <p className="text-xs text-muted">These messages need a person to check the outcome. Later messages in the same conversation wait here. Reviewing this panel does not use AI tokens.</p>
+      <p className="text-xs text-muted">These messages need a person to check the outcome. Later messages in the same conversation wait here. Reviewing this panel uses no AI credits.</p>
       {error ? <p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p> : null}
       {!queue.items.length && !error ? <p className="text-sm text-muted">No messages awaiting delivery review on this page.</p> : null}
       {queue.items.map(item => <div key={item.id} className="rounded-xl border border-line p-3">
