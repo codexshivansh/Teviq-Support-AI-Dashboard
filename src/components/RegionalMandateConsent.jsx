@@ -45,8 +45,12 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
     api.regionalMandateConsent(brandId, request.signal).then(response => {
       if (request.signal.aborted) return;
       const verified = reviewedTerms(response);
-      if (verified) setTerms(verified);
-      else setNotice('The reviewed terms are unavailable.');
+      if (verified && (response.accepted === undefined || typeof response.accepted === 'boolean')) {
+        setAccepted(response.accepted === true);
+        setTerms(verified);
+      } else {
+        setNotice('The reviewed terms are unavailable.');
+      }
     }).catch(error => {
       if (request.signal.aborted) return;
       if ([401, 403].includes(error.status)) onOwnerAccessDenied();
@@ -77,6 +81,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
   }, [terms, accepted]);
 
   function reload() {
+    setAccepted(false);
     setTerms(null);
     setConfirmed(false);
     setNotice('');
