@@ -41,23 +41,22 @@ function OwnerBilling({ brandId }) {
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const ownerCheck = useRef(null);
+
+  const hideBilling = useCallback(message => {
+    ownerCheck.current?.abort();
+    ownerCheck.current = null;
+    setAuthorized(false);
+    setChecking(false);
+    setError(message);
+  }, []);
+  const denyBilling = useCallback(() => hideBilling('The workspace owner manages billing.'), [hideBilling]);
 
   useEffect(() => {
-    let request;
-
-    function hideBilling(message) {
-      setAuthorized(false);
-      setChecking(false);
-      setError(message);
-    }
-
     function verifyAccess() {
-      if (request || document.visibilityState !== 'visible') return;
-      const controller = startWorkspaceAccessCheck(() => {
-        request = null;
-        hideBilling('Billing access could not be checked.');
-      });
-      request = controller;
+      if (ownerCheck.current || document.visibilityState !== 'visible') return;
+      const controller = startWorkspaceAccessCheck(() => hideBilling('Billing access could not be checked.'));
+      ownerCheck.current = controller;
       api.checkBillingOwnerAccess(brandId, controller.signal).then(() => {
         if (controller.signal.aborted) return;
         setAuthorized(true);
@@ -70,15 +69,15 @@ function OwnerBilling({ brandId }) {
           : 'Billing access could not be checked.');
       }).finally(() => {
         controller.finish();
-        if (request === controller) request = null;
+        if (ownerCheck.current === controller) ownerCheck.current = null;
       });
     }
 
     function handleVisibility() {
       setChecking(true);
       setError('');
-      request?.abort();
-      request = null;
+      ownerCheck.current?.abort();
+      ownerCheck.current = null;
       verifyAccess();
     }
 
@@ -86,11 +85,12 @@ function OwnerBilling({ brandId }) {
     const timer = window.setInterval(verifyAccess, 30000);
     verifyAccess();
     return () => {
-      request?.abort();
+      ownerCheck.current?.abort();
+      ownerCheck.current = null;
       document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(timer);
     };
-  }, [brandId, revision]);
+  }, [brandId, hideBilling, revision]);
 
   return <>
     {checking && <p role="status" className="rounded-2xl border border-line p-5 text-ink">Checking billing access…</p>}
@@ -101,7 +101,7 @@ function OwnerBilling({ brandId }) {
         setRevision(value => value + 1);
       }}>Check billing access again</button>
     </section>}
-    {authorized && <div hidden={checking}><TrialBilling brandId={brandId} /></div>}
+    {authorized && <div hidden={checking}><TrialBilling brandId={brandId} onOwnerAccessDenied={denyBilling} /></div>}
   </>;
 }
 
@@ -137,7 +137,7 @@ function WorkspaceRetention({ brandId, subscription }) {
   </section>;
 }
 
-function TrialBilling({ brandId }) {
+function TrialBilling({ brandId, onOwnerAccessDenied }) {
   const selected = rememberPurchase(window.location.search, sessionStorage);
   const [plans, setPlans] = useState([]);
   const [confirmTrialCancel, setConfirmTrialCancel] = useState(false);
@@ -653,7 +653,8 @@ function TrialBilling({ brandId }) {
     {(expiredPaidCheckout || (trialStarted && !subscription.paidUntil && !activeUnpaidTrial)) &&
       <WorkspaceRetention key={`${subscription.id}:${subscription.paidUntil || trialEndAt}:${subscription.cancelled}:${subscription.cancelRequested}`}
         brandId={brandId} subscription={subscription} />}
-    {creditPlan ? <CreditBillingPanel key={brandId} brandId={brandId} paidThrough={subscription.paidUntil} />
+    {creditPlan ? <CreditBillingPanel key={brandId} brandId={brandId} paidThrough={subscription.paidUntil}
+      onOwnerAccessDenied={onOwnerAccessDenied} />
       : (subscription?.paidUntil || activeUnpaidTrial) && <WalletUsagePanel
       key={`${brandId}:${subscription.planId}:${subscription.paidUntil}:${subscription.status}:${renewalNeedsReview}:${downgradePaymentFailed}`}
       brandId={brandId} trialOnly={activeUnpaidTrial} />}
