@@ -118,7 +118,7 @@ test("a denied credit usage read revokes Billing before an older owner probe can
   assert.equal(checks, 3);
 });
 
-test("a pending credit recharge after reload resumes only its reviewed unpaid order", { timeout: 20000 }, async t => {
+test("a pending credit recharge resumes and verifies only its exact order after a stalled read", { timeout: 25000 }, async t => {
   const { page, url } = await openFixture(t);
   await page.addInitScript(() => {
     window.Razorpay = class {
@@ -135,8 +135,11 @@ test("a pending credit recharge after reload resumes only its reviewed unpaid or
   let checkoutReady = true;
   let paid = false;
   let reviews = 0;
+  let checks = 0;
+  const statusStarted = Promise.withResolvers();
+  const lateStatus = Promise.withResolvers();
   const mutations = [];
-  await page.route("**/api/**", route => {
+  await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (route.request().method() !== "GET") mutations.push(path);
     if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
@@ -157,9 +160,18 @@ test("a pending credit recharge after reload resumes only its reviewed unpaid or
       if (!checkoutReady) return route.fulfill({ status: 409 });
       return route.fulfill({ json: { keyId: "rzp_test_Fixture", recharge: order } });
     }
-    if (path.endsWith("/recharges/" + order.id)) return route.fulfill({ json: {
-      recharge: { ...order, status: paid ? "paid" : "order_created" }
-    } });
+    if (path.endsWith("/recharges/" + order.id)) {
+      checks++;
+      if (checks === 1) {
+        statusStarted.resolve();
+        await lateStatus.promise;
+        return route.fulfill({ json: { recharge: { ...order, status: "paid" } } });
+      }
+      if (checks === 2) return route.fulfill({ json: { recharge: { ...order, id: "another-order", status: "paid" } } });
+      if (checks === 3) return route.fulfill({ status: 403, json: { error: "workspace_access_denied" } });
+      paid = true;
+      return route.fulfill({ json: { recharge: { ...order, status: "paid" } } });
+    }
     if (path.endsWith("/renewal")) return route.fulfill({ json: { renewal: null } });
     return route.fulfill({ status: 404 });
   });
@@ -191,11 +203,30 @@ test("a pending credit recharge after reload resumes only its reviewed unpaid or
   await resume.click();
   await page.waitForFunction(() => window.rechargeOpens === 1);
   assert.equal(await page.evaluate(() => window.rechargeCheckout.order_id), order.orderId);
-  paid = true;
   await page.evaluate(() => window.rechargeCheckout.handler());
+  const checkStatus = section.getByRole("button", { name: "Check payment status" });
+  try {
+    await statusStarted.promise;
+    await section.getByRole("status").getByText("Verifying payment…").waitFor();
+    assert.equal(await checkStatus.isEnabled(), false);
+    await page.clock.fastForward(10001);
+    await section.getByRole("status").getByText("Payment verification is still pending. Check again before paying.").waitFor();
+  } finally {
+    lateStatus.resolve();
+  }
+  await checkStatus.click();
+  await section.getByRole("status").getByText("Could not verify this recharge. Check its status again before paying.").waitFor();
+  assert.equal(await section.getByRole("button", { name: "Choose credits" }).count(), 0);
+  await checkStatus.click();
+  await page.getByRole("alert").getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await section.count(), 0);
+  await page.getByRole("button", { name: "Check billing access again" }).click();
+  await checkStatus.click();
   await section.getByRole("status").getByText("Payment verified. Recharge recorded.").waitFor();
   await section.getByRole("button", { name: "Choose credits" }).waitFor();
   assert.equal(reviews, 6);
+  assert.equal(checks, 4);
+  assert.equal(await page.evaluate(() => window.rechargeOpens), 1);
   assert.deepEqual(mutations, []);
 });
 

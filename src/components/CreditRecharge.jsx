@@ -3,9 +3,11 @@ import { api } from '../services/api';
 import { estimateConversations, formatRupees } from '../lib/creditPresentation';
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
+import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 
 const secondary = 'rounded-xl border border-line px-4 py-2 font-semibold disabled:opacity-50';
 const primary = 'rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white disabled:opacity-50';
+const verificationPending = 'Payment verification is still pending. Check again before paying.';
 
 function verifiedCheckout({ recharge, keyId }) {
   return recharge?.status === 'order_created' && recharge.id && recharge.priceVersion &&
@@ -27,9 +29,10 @@ function RechargeTotal({ credits, netMinor, taxMinor, totalMinor, averageCredits
   </div>;
 }
 
-export function CreditRecharge({ brandId, available, pendingRechargeId, averageCredits, onUpdate }) {
+export function CreditRecharge({ brandId, available, pendingRechargeId, averageCredits, onUpdate, onOwnerAccessDenied }) {
   const lifecycle = useCheckoutLifecycle(brandId);
   const heading = useRef(null);
+  const paymentCheck = useRef(null);
   const [offer, setOffer] = useState(null);
   const [choosing, setChoosing] = useState(false);
   const [quantity, setQuantity] = useState('');
@@ -44,6 +47,8 @@ export function CreditRecharge({ brandId, available, pendingRechargeId, averageC
   useEffect(() => {
     if (window.location.hash === '#credit-recharge') heading.current?.focus();
   }, []);
+
+  useEffect(() => () => paymentCheck.current?.abort(), []);
 
   useLayoutEffect(() => {
     current.current = { available, pendingId };
@@ -111,12 +116,25 @@ export function CreditRecharge({ brandId, available, pendingRechargeId, averageC
 
   async function checkPayment(id) {
     const scope = lifecycle.current;
+    if (!scope.active || paymentCheck.current) return;
+    const check = startWorkspaceAccessCheck(() => {
+      paymentCheck.current = null;
+      if (!scope.active) return;
+      setNotice(verificationPending);
+      setBusy(false);
+    });
+    paymentCheck.current = check;
     setPendingReview(null);
     setBusy(true);
     setNotice('Verifying payment…');
     try {
-      const { recharge } = await api.walletRechargeStatus(brandId, id);
-      if (!scope.active) return;
+      const response = await api.walletRechargeStatus(brandId, id, { signal: check.signal });
+      if (!scope.active || check.signal.aborted) return;
+      const { recharge } = response ?? {};
+      if (recharge?.id !== id) {
+        setNotice('Could not verify this recharge. Check its status again before paying.');
+        return;
+      }
       if (recharge.refundedAt || recharge.status === 'paid') {
         setCreatedId(null);
         setChoosing(false);
@@ -127,10 +145,16 @@ export function CreditRecharge({ brandId, available, pendingRechargeId, averageC
       } else {
         setNotice('Payment is awaiting confirmation. If an attempt failed, review the pending recharge to continue.');
       }
-    } catch {
-      if (scope.active) setNotice('Payment verification is still pending. Check again before paying.');
+    } catch (error) {
+      if (!scope.active || check.signal.aborted) return;
+      if ([401, 403].includes(error.status)) onOwnerAccessDenied?.();
+      setNotice(verificationPending);
     } finally {
-      if (scope.active) setBusy(false);
+      check.finish();
+      if (paymentCheck.current === check) {
+        paymentCheck.current = null;
+        if (scope.active) setBusy(false);
+      }
     }
   }
 
