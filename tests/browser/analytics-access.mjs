@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openAnalyticsFixture(t) {
+async function openAnalyticsFixture(t, { creditBilling = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -12,9 +12,11 @@ async function openAnalyticsFixture(t) {
       name: "analytics-workspace-team-fixture",
       enforce: "pre",
       resolveId(source) {
+        if (creditBilling && source === "../lib/billingTest") return "\0analytics-billing-fixture";
         return source === "../lib/workspaceTeam" ? "\0analytics-workspace-team-fixture" : null;
       },
       load(id) {
+        if (id === "\0analytics-billing-fixture") return "export const billingTestAvailable = () => true;";
         return id === "\0analytics-workspace-team-fixture" ? "export const workspaceTeamAvailable = () => true;" : null;
       }
     }]
@@ -30,6 +32,60 @@ async function openAnalyticsFixture(t) {
     fixtureUrl: new URL("/tests/fixtures/analytics-access.html", server.resolvedUrls.local[0]).href
   };
 }
+
+test("delegated Analytics shows ledger-backed credit usage and clears it after revocation", { timeout: 20000 }, async t => {
+  const { page, fixtureUrl } = await openAnalyticsFixture(t, { creditBilling: true });
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 740 });
+  let authorized = true;
+  const ranges = [];
+  const financialReads = [];
+  await page.route("**/api/**", route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.startsWith("/api/wallet/") || path.startsWith("/api/subscriptions/")) financialReads.push(path);
+    if (path === "/api/analytics/fixture") return route.fulfill({ json: {
+      totalConversations: 73, deflectionRate: { rate: 0.2 }, escalationRate: { rate: 0, escalatedCount: 0 },
+      responseTimeStats: { medianMs: 24, sampleCount: 0, trend: [] }, failedAnswersCount: 0,
+      escalationTrend: [], topQuestions: [], topIntents: [], topUnresolvedQuestions: []
+    } });
+    if (path === "/api/analytics/fixture/credit-usage") {
+      assert.equal(route.request().headers().authorization, "Bearer fixture-session");
+      if (!authorized) return route.fulfill({ status: 403 });
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      const days = 1 + (Date.parse(to) - Date.parse(from)) / 86400000;
+      ranges.push(days);
+      return route.fulfill({ json: { usage: {
+        from, to, consumedCredits: days === 7 ? "3.2" : "11.6", completedRequests: 14, pendingRequests: 1,
+        channels: days === 7 ? { website: "0", whatsapp: "3.2", instagram: "0" }
+          : { website: "7.4", whatsapp: "3.2", instagram: "1" },
+        conversations: { ai: 10, human: 2, aiReplies: 11, humanReplies: 3, averageCredits: "1.12",
+          playgroundCredits: "0.2", otherCredits: "0.2" },
+        daily: [{ day: to, credits: days === 7 ? "3.2" : "11.6" }]
+      } } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(fixtureUrl);
+  const report = page.getByRole("region", { name: "Credit usage" });
+  await report.getByText("11.6 credits used", { exact: true }).waitFor();
+  await report.getByText("Average 1.12 credits per AI conversation").waitFor();
+  await report.getByText("11 AI replies · 3 team replies").waitFor();
+  await report.getByText("3.2 credits", { exact: true }).waitFor();
+  await report.getByLabel("Usage range").selectOption("7");
+  await report.getByText("3.2 credits used", { exact: true }).waitFor();
+  assert.deepEqual(ranges, [30, 7]);
+  await report.getByText("Usage history", { exact: true }).click();
+  await report.getByLabel("Group by").selectOption("week");
+  await report.getByText(/^Week of /).waitFor();
+  assert.ok(await report.evaluate(node => node.scrollWidth <= node.clientWidth));
+  authorized = false;
+  await page.clock.fastForward(30001);
+  await report.waitFor({ state: "detached" });
+  assert.equal(await page.getByText("73", { exact: true }).count(), 1);
+  assert.deepEqual(financialReads, []);
+});
 
 test("Analytics and Overview hide metrics on access denial or timeout and recover on a fresh read", { timeout: 15000 }, async t => {
   const { page, fixtureUrl } = await openAnalyticsFixture(t);

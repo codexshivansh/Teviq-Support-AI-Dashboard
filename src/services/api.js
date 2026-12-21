@@ -396,6 +396,11 @@ export const api = {
   creditUsage(brandId, from, to) {
     return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-usage?${new URLSearchParams({ from, to })}`, { requiresAuth: true });
   },
+  sharedCreditUsage(brandId, from, to, signal) {
+    return request(`/api/analytics/${encodeURIComponent(brandId)}/credit-usage?${new URLSearchParams({ from, to })}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
   creditSpending(brandId, { signal } = {}) {
     return request(`/api/wallet/${encodeURIComponent(brandId)}/credit-spending`, { requiresAuth: true, signal, cache: 'no-store' });
   },

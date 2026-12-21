@@ -23,6 +23,8 @@ import { PageHeader } from "../components/PageHeader";
 import { Card, MetricCard } from "../components/Card";
 import { LoadingState, ErrorState, EmptyState } from "../components/States";
 import { WorkspaceTeamAnalytics } from "../components/WorkspaceTeamAnalytics";
+import { SharedCreditUsage } from "../components/SharedCreditUsage";
+import { billingTestAvailable } from "../lib/billingTest";
 import { workspaceTeamAvailable } from "../lib/workspaceTeam";
 import { api } from "../services/api";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
@@ -312,6 +314,8 @@ export function AnalyticsPreview({ brandId, onBrandChange, isTeviqAdmin, workspa
 
       {(!teamMode || (workspaceRole && !loading && !error && data)) &&
         <AiTrialPanel key={`ai-usage:${brandId}`} brandId={brandId} isTeviqAdmin={!teamMode && isTeviqAdmin} teamMode={teamMode} />}
+      {teamMode && workspaceRole && !loading && !error && data && billingTestAvailable() &&
+        <SharedCreditUsage key={`shared-credits:${brandId}`} brandId={brandId} />}
       {!loading && !error && data && workspaceTeamAvailable() && ["owner", "admin", "manager"].includes(workspaceRole) &&
         <WorkspaceTeamAnalytics key={`team-analytics:${brandId}`} brandId={brandId} />}
 
