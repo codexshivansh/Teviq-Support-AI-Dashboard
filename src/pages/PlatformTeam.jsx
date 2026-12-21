@@ -9,6 +9,7 @@ import { AssistantSettingsEditor, assistantToneLabels } from "../components/Assi
 import { WorkspaceFundedUsageReview } from "../components/WorkspaceFundedUsageReview";
 import { ScopedWalletRefund, WalletRefundPermission } from "../components/ScopedWalletRefund";
 import { useVisibleTab } from "../hooks/useVisibleTab";
+import { formatCreditUnits } from "../lib/creditPresentation";
 import { formatWalletCredit } from "../lib/formatWalletCredit";
 import { startWorkspaceAccessCheck } from "../lib/workspaceAccessCheck";
 import { api } from "../services/api";
@@ -708,6 +709,25 @@ const prepaidWalletLedger = {
     usageSubpaise: "Usage debits",
     refundsSubpaise: "Credit refunds",
     correctionsSubpaise: "Credit corrections"
+  },
+  renderAdditional({ purchasedCredit }) {
+    if (!purchasedCredit) return null;
+    return <section aria-label="Purchased credit reconciliation" className="space-y-2 border-t border-line pt-3">
+      <h4 className="text-sm font-semibold text-ink">Purchased credit reconciliation</h4>
+      <dl className="grid gap-2 text-sm sm:grid-cols-3">
+        {Object.entries({
+          availableUnits: "Available to spend",
+          heldUnits: "Reserved for AI requests",
+          reviewUnits: "Held for payment review",
+          purchasedUnits: "Purchased · lifetime",
+          usedUnits: "Used · lifetime, net of corrections",
+          refundedUnits: "Reversed after refund · lifetime"
+        }).map(([key, label]) => <div key={key} className="min-w-0">
+          <dt>{label}</dt>
+          <dd className="break-words text-muted">{formatCreditUnits(BigInt(purchasedCredit[key]))} credits</dd>
+        </div>)}
+      </dl>
+    </section>;
   }
 };
 
@@ -786,6 +806,7 @@ function WorkspaceLedger({ brandId, ledger }) {
           <dt>{label}</dt><dd className="break-words text-muted">{ledger.format(summary[key])}</dd>
         </div>)}
       </dl>
+      {ledger.renderAdditional?.(summary)}
     </>)}
     {(summary || error) && <Button variant="secondary" onClick={() => {
       setSummary(null);

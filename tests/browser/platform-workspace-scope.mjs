@@ -104,7 +104,7 @@ test("Platform Owner keyboard removal refreshes revoked grants without losing fo
   assert.deepEqual(removals, [{ status: "removed" }, { status: "removed" }]);
 });
 
-async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, fundedUsage }) {
+async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, fundedUsage, purchasedCredit }) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -115,7 +115,7 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
   await server.listen();
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
   t.after(() => browser.close());
-  const page = await browser.newPage(fundedUsage ? { viewport: { width: 320, height: 740 } } : {});
+  const page = await browser.newPage(fundedUsage || purchasedCredit ? { viewport: { width: 320, height: 740 } } : {});
   page.setDefaultTimeout(5000);
   await page.addInitScript(() => {
     let visibility = "visible";
@@ -128,6 +128,8 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
   let allowed = true;
   let financeAllowed = true;
   let financeReads = 0;
+  let walletAllowed = true;
+  let walletReads = 0;
   let usageAllowed = true;
   let usageReads = 0;
   let setupReads = 0;
@@ -142,6 +144,10 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
     let response;
     if (path.endsWith("/me")) response = { json: { role } };
     if (path.endsWith("/owner-transfers")) response = { json: { transfers: [] } };
+    if (role === "cofounder_admin" && path.endsWith("/invitation-permissions")) response = { json: { permissions: [] } };
+    if (role === "cofounder_admin" && path.endsWith("/scope-qa/wallet-refund-access")) {
+      response = { status: 403, json: { error: "platform_access_denied" } };
+    }
     if (role === "platform_owner") {
       const ownerData = {
         "/api/platform-team/members": { members: [] },
@@ -165,6 +171,17 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
         ? { json: finance }
         : { status: 403, json: { error: "platform_access_denied" } };
     }
+    if (path.endsWith("/scope-qa/wallet-ledger")) {
+      assert.ok(purchasedCredit, "Unexpected wallet ledger request");
+      walletReads += 1;
+      response = allowed && walletAllowed ? {
+        json: {
+          brandId: "scope-qa", currency: "INR", scopeExpiresAt: expiresAt, purchasedCredit,
+          availableSubpaise: "0", reservedSubpaise: "0", depositsSubpaise: "0",
+          usageSubpaise: "0", refundsSubpaise: "0", correctionsSubpaise: "0"
+        }
+      } : { status: 403, json: { error: "platform_access_denied" } };
+    }
     if (path.endsWith("/scope-qa/funded-usage-review")) {
       assert.ok(fundedUsage, "Unexpected funded usage request");
       usageReads += 1;
@@ -185,6 +202,7 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
     await page.getByRole("region", { name: "Support activity" }).getByText("4", { exact: true }).waitFor();
   }
   const ledger = page.getByRole("region", { name: "Subscription ledger", exact: true });
+  const wallet = page.getByRole("region", { name: "Prepaid wallet ledger", exact: true });
   const usage = page.getByRole("region", { name: "Funded usage review", exact: true });
   if (finance) {
     assert.equal(financeReads, 0);
@@ -201,6 +219,25 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
     assert.equal(financeReads, 3);
   } else if (role !== "platform_owner") {
     assert.equal(await page.getByRole("button", { name: "View subscription ledger", exact: true }).count(), 0);
+  }
+  if (purchasedCredit) {
+    assert.equal(walletReads, 0);
+    await page.getByRole("button", { name: "View prepaid wallet ledger", exact: true }).click();
+    const reconciliation = wallet.getByRole("region", { name: "Purchased credit reconciliation" });
+    await reconciliation.getByText("496.349 credits", { exact: true }).waitFor();
+    await reconciliation.getByText("1.251 credits", { exact: true }).waitFor();
+    await reconciliation.getByText("2.4 credits", { exact: true }).waitFor();
+    assert.ok(await wallet.evaluate(node => node.scrollWidth <= node.clientWidth));
+    walletAllowed = false;
+    const refresh = wallet.getByRole("button", { name: "Refresh wallet ledger", exact: true });
+    await refresh.click();
+    await wallet.getByRole("alert").getByText("Prepaid wallet ledger access is unavailable for this workspace.").waitFor();
+    assert.equal(await reconciliation.count(), 0);
+    await status.waitFor();
+    walletAllowed = true;
+    await refresh.click();
+    await reconciliation.getByText("496.349 credits", { exact: true }).waitFor();
+    assert.equal(walletReads, 3);
   }
   if (fundedUsage) {
     assert.equal(usageReads, 0);
@@ -221,13 +258,14 @@ async function checkRevokedSetup(t, { role, setupDetails, visibleText, finance, 
     await usage.getByRole("button", { name: "First page" }).click();
     await usage.getByText("No Groq receipt recorded.", { exact: true }).waitFor();
     assert.equal(usageReads, 4);
-  } else {
+  } else if (role !== "platform_owner") {
     assert.equal(await page.getByRole("button", { name: "View funded usage review", exact: true }).count(), 0);
   }
   allowed = false;
   await page.evaluate(() => window.setTestVisibility("hidden"));
   await status.waitFor({ state: "hidden" });
   assert.equal(await ledger.count(), 0);
+  assert.equal(await wallet.count(), 0);
   assert.equal(await usage.count(), 0);
   assert.equal(setupReads, 1);
   await page.evaluate(() => window.setTestVisibility("visible"));
@@ -294,6 +332,17 @@ test("funded usage review hides previous evidence after scope denial", { timeout
     fundedUsage: { first: { reservations: [first], next: "fixture-cursor" }, second: { reservations: [second], next: null } }
   });
 });
+
+test("purchased credit reconciliation renders precise units and clears revoked data", { timeout: 15000 }, t =>
+  checkRevokedSetup(t, {
+    role: "platform_owner",
+    visibleText: "Installation confirmed",
+    purchasedCredit: {
+      purchasedUnits: "1500000", usedUnits: "1251", refundedUnits: "500000",
+      availableUnits: "496349", heldUnits: "2400", reviewUnits: "500000"
+    }
+  })
+);
 
 test("assistant settings preserve concurrent edits and clear after permission denial", { timeout: 15000 }, async t => {
   const server = await createServer({ server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
