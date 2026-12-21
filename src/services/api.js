@@ -443,6 +443,9 @@ export const api = {
     });
   },
   creditOffer() { return request('/api/billing/credit-offer', { requiresAuth: true }); },
+  regionalCreditPricingPreview(signal) {
+    return request('/api/checkout-plans?offer=regional-credit-preview-v1', { cache: 'no-store', signal });
+  },
   creditRechargeQuote(credits) {
     return request(`/api/billing/credit-offer/recharge-quote?credits=${encodeURIComponent(credits)}`, { requiresAuth: true });
   },

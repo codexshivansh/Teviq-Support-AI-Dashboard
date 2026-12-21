@@ -3,11 +3,14 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openFixture(t) {
+async function openFixture(t, { regionalPreview = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
-    define: { "import.meta.env.VITE_API_BASE_URL": "window.location.origin" },
+    define: {
+      "import.meta.env.VITE_API_BASE_URL": "window.location.origin",
+      "import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED": JSON.stringify(String(regionalPreview))
+    },
     plugins: [{
       name: "billing-owner-access-fixture",
       enforce: "pre",
@@ -1446,4 +1449,65 @@ test("credit payment methods separate card history, require an explicit update a
   assert.equal(await paymentPanel.getByRole("button", { name:"Update card in Razorpay" }).count(),0);
   assert.equal(checkoutPrepares,2);
   assert.equal(externalCheckoutRequests,0);
+});
+
+test("regional pricing preview reads both markets for an owner without offering regional checkout", { timeout: 20000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalPreview: true });
+  const channels = ["widget", "whatsapp", "instagram"];
+  const catalog = {
+    preview: "regional-credit-preview-v1",
+    checkoutAvailable: false,
+    trial: { requiresAutopay: true, accessHours: 72, authorizationWindowHours: 6, firstChargeAfterSetupHours: 78 },
+    offers: [
+      { market: "india", currency: "INR", version: "credit-subscription-inr-v2", interval: "month",
+        amountMinor: 99900, monthlyCredits: 1000, channels,
+        recharge: { version: "credit-recharge-inr-v2", amountMinor: 20000, priceQuantity: 1000 } },
+      { market: "international", currency: "USD", version: "credit-subscription-usd-v1", interval: "month",
+        amountMinor: 1999, monthlyCredits: 1000, channels,
+        recharge: { version: "credit-recharge-usd-v1", amountMinor: 399, priceQuantity: 1000 } }
+    ]
+  };
+  let previewReads = 0;
+  let owner = false;
+  let valid = true;
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.route("**/api/**", route => {
+    const request = new URL(route.request().url());
+    assert.equal(route.request().method(), "GET");
+    if (request.pathname.endsWith("/owner-access")) return route.fulfill({ status: owner ? 204 : 403 });
+    if (request.pathname === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (request.pathname.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (request.pathname === "/api/checkout-plans") {
+      assert.equal(request.searchParams.get("offer"), "regional-credit-preview-v1");
+      previewReads++;
+      return route.fulfill({ json: { ...catalog, checkoutAvailable: !valid } });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  const panel = page.getByRole("region", { name: "Regional credit pricing preview" });
+  await page.goto(url);
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(previewReads, 0);
+
+  owner = true;
+  await page.reload();
+  for (const price of ["₹999", "₹200", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
+  await panel.getByText("Regional checkout and recharge are unavailable in this preview.").waitFor();
+  assert.equal(await panel.getByRole("button").count(), 0);
+  assert.equal(await panel.getByRole("link").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+  valid = false;
+  await page.reload();
+  await panel.getByText("Regional pricing is currently unavailable.").waitFor();
+  assert.equal(await panel.getByText("$19.99", { exact: false }).count(), 0);
+  assert.equal(previewReads, 2);
+
+  owner = false;
+  await page.clock.fastForward(30001);
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(previewReads, 2);
 });
