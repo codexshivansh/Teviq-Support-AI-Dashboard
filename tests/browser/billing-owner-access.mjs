@@ -1585,6 +1585,88 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
   assert.equal(await region.count(), 0);
 });
 
+test("INR v2 keeps one setup request and treats the Checkout callback as unverified", { timeout: 60000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalConsent: true });
+  const now = Date.now();
+  const terms = {
+    consentVersion: "regional-mandate-inr-72h-v2", reviewId: "1a000000-0000-4000-8000-000000000011",
+    countryCode: "IN", countryPolicyVersion: "india-billing-country-v1",
+    priceVersion: "credit-subscription-inr-v2", currency: "INR",
+    netMinor: 99900, taxMinor: 0, totalMinor: 99900, authorizationMinor: 50,
+    billingInterval: "month", billingIntervalCount: 1, monthlyCredits: 1000,
+    channels: ["widget", "whatsapp", "instagram"], authorizationWindowHours: 6,
+    minimumTrialHoursFromVerifiedAuthorization: 66, maximumTrialHoursFromVerifiedAuthorization: 72,
+    firstDebitHoursFromSetup: 72, validUntil: new Date(now + 600000).toISOString()
+  };
+  const setup = {
+    status: "ready", checkoutAvailable: true, publicKeyId: "rzp_test_India",
+    subscriptionId: "sub_TestIndia", authorizationBefore: new Date(now + 6 * 3600000).toISOString(),
+    firstDebitAt: new Date(now + 72 * 3600000).toISOString()
+  };
+  let accepted = false;
+  let setupEnabled = false;
+  const requests = [];
+  await page.addInitScript(() => {
+    window.testRazorpayCalls = [];
+    window.Razorpay = class {
+      constructor(options) {
+        window.testRazorpayCalls.push({ key: options.key, subscription: options.subscription_id });
+        this.options = options;
+      }
+      open() { this.options.handler({ razorpay_payment_id: "pay_UnverifiedFixture" }); }
+    };
+  });
+  await page.route("https://checkout.razorpay.com/**", route => route.abort());
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
+    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
+    if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (path.endsWith("/mandate-consent")) {
+      if (request.method() === "GET") {
+        return route.fulfill({ json: { terms, accepted, checkoutAvailable: false, setupAvailable: setupEnabled } });
+      }
+      assert.deepEqual(request.postDataJSON(), { terms });
+      accepted = true;
+      return route.fulfill({ json: { status: "accepted", checkoutAvailable: false } });
+    }
+    if (path.endsWith("/mandate-setup")) {
+      assert.equal(request.method(), "POST");
+      assert.equal(accepted && setupEnabled, true);
+      requests.push(request.postDataJSON());
+      return route.fulfill({ json: setup });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  const region = page.getByRole("region", { name: "Reviewed regional subscription terms" });
+  const prepare = region.getByRole("button", { name: "Prepare Test Mode mandate" });
+  const open = region.getByRole("button", { name: "Open Razorpay Test Mode Checkout" });
+  await page.goto(url);
+  await region.getByText(/lasts 66 to 72 hours/).waitFor();
+  await region.getByRole("checkbox").check();
+  await region.getByRole("button", { name: "Accept reviewed terms" }).click();
+  await region.getByText("Reviewed terms accepted.").waitFor();
+  assert.equal(await prepare.count(), 0);
+  assert.equal(requests.length, 0);
+
+  setupEnabled = true;
+  await page.reload();
+  await prepare.click();
+  await region.getByText("Authorize before", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.testRazorpayCalls.length), 0);
+  assert.equal(requests.length, 1);
+
+  await page.reload();
+  await prepare.click();
+  await open.click();
+  await region.getByRole("status").filter({ hasText: "Teviq must verify it before starting trial access" }).waitFor();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests, Array(3).fill({ reviewId: terms.reviewId, requestId: requests[0].requestId }));
+  assert.deepEqual(await page.evaluate(() => window.testRazorpayCalls), [{ key: setup.publicKeyId, subscription: setup.subscriptionId }]);
+});
+
 test("regional payment evidence keeps exact currency, tax and owner-only visibility", { timeout: 120000 }, async t => {
   const { page, url } = await openFixture(t, { regionalPaidHistory: true });
   let owner = true;
