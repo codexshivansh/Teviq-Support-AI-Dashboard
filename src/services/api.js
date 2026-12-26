@@ -531,6 +531,12 @@ export const api = {
       requiresAuth: true, cache: 'no-store', signal
     });
   },
+  regionalWebsiteUsage(brandId, { from, to }, signal) {
+    const search = new URLSearchParams({ from, to });
+    return request(`/api/staging-website-qa/usage/${encodeURIComponent(brandId)}?${search}`, {
+      requiresAuth: true, cache: 'no-store', signal
+    });
+  },
   regionalSpendingCaps(brandId, signal) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-spending-caps`, {
       requiresAuth: true, cache: 'no-store', signal
