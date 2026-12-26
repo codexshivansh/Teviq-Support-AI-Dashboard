@@ -71,6 +71,17 @@ test('regional prepaid balance validates exact original contract terms and parti
   assert.deepEqual(readRegionalPrepaidBalance({ balance: {
     ...balance, commercialVersion: 'credit-subscription-inr-v2', usagePriceVersion: 'credit-recharge-inr-v2', currency: 'INR'
   } }), { ...expected, currency: 'INR' });
+  const projected = { ...balance };
+  for (const field of Object.keys(expected).filter(field => field.endsWith('Tokens'))) {
+    delete projected[field];
+  }
+  Object.assign(projected, {
+    postedCredits: '9007199254741.999', availableCredits: '9007199254740.993', heldCredits: '0.001',
+    consumedCredits: '0.002', adjustmentBlockedCredits: '1', reviewBlockedCredits: '0.003'
+  });
+  assert.deepEqual(readRegionalPrepaidBalance({ balance: projected }), expected);
+  assert.equal(readRegionalPrepaidBalance({ balance: { ...projected, heldCredits: '0.0001' } }), null);
+  assert.equal(readRegionalPrepaidBalance({ balance: { ...projected, postedCredits: '9007199254741.998' } }), null);
   for (const patch of [
     { availableTokens: '9007199254741999' }, { postedTokens: '9007199254741998' },
     { heldTokens: 1 }, { heldTokens: '01' }, { heldTokens: '1\n' }, { heldTokens: '1.0' },

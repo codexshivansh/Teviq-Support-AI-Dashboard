@@ -45,7 +45,7 @@ export function RegionalPrepaidBalance({ brandId, onOwnerAccessDenied }) {
     {view.state === 'loading' && <p role="status" className="text-sm">Loading prepaid balance…</p>}
     {view.state === 'failed' && <p role="alert" className="text-sm">Could not verify the regional prepaid balance.</p>}
     {balance && <>
-      <p className="text-sm text-muted">Original billing currency {balance.currency}. Each credit represents 1,000 tokens.</p>
+      <p className="text-sm text-muted">Original billing currency {balance.currency}.</p>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {categories.map(([field, label]) => <div key={field} className="min-w-0 rounded-xl border border-line p-3">
           <dt className="text-muted">{label}</dt>
