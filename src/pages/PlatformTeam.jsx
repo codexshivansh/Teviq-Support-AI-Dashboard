@@ -3,6 +3,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { GroqBillingEvidence } from "../components/GroqBillingEvidence";
 import { AllocatedGroqAmounts } from "../components/GroqWorkspaceAllocations";
+import { PlatformTrials } from "../components/PlatformTrials";
 import { PlatformInvitations } from "../components/PlatformInvitations";
 import { DelegatedPlatformInvitations, PlatformInvitationDelegations } from "../components/PlatformInvitationDelegations";
 import { AssistantSettingsEditor, assistantToneLabels } from "../components/AssistantSettingsEditor";
@@ -1245,6 +1246,7 @@ function PlatformTeamContent({ onSignOut, billingReview, currentUserId, customer
       {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
 
       {["platform_owner", "cofounder_admin"].includes(profile?.role) && <SubscriptionPortfolio />}
+      {profile?.role === "platform_owner" && <PlatformTrials workspaces={visibleWorkspaces} />}
 
       {profile && <Card className="space-y-3">
         <h2 className="text-lg font-semibold text-ink">Assigned workspaces</h2>

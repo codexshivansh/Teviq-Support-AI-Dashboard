@@ -83,6 +83,19 @@ function platformTeamPage(path, after, signal) {
 }
 
 export const api = {
+  workspaceNotifications(brandId, { before, signal } = {}) {
+    const query = before ? `?before=${encodeURIComponent(before)}` : "";
+    return request(`/api/workspace-notifications/${encodeURIComponent(brandId)}${query}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  setWorkspaceNotificationRead(brandId, id, read, signal) {
+    const action = id ? encodeURIComponent(id) : "read-all";
+    return request(`/api/workspace-notifications/${encodeURIComponent(brandId)}/${action}`, {
+      method: "PUT", requiresAuth: true, signal, ...(id ? { body: JSON.stringify({ read }) } : {})
+    });
+  },
+
   platformWalletRefundDelegation(scopeId, signal) {
     return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}/wallet-refund-delegation`, {
       requiresAuth: true, cache: "no-store", signal
@@ -142,6 +155,20 @@ export const api = {
   revalidatePlatformWorkspaceDirectory(brandIds, signal) {
     return request("/api/platform-team/workspaces/revalidate", {
       method: "POST", body: JSON.stringify({ brandIds }), requiresAuth: true, signal
+    });
+  },
+  platformTrials(after, signal) {
+    const search = after ? `?${new URLSearchParams({ after })}` : "";
+    return request(`/api/platform-team/trials${search}`, { requiresAuth: true, cache: "no-store", signal });
+  },
+  updatePlatformTrial(brandId, values, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/trial`, {
+      method: "PATCH", requiresAuth: true, signal, body: JSON.stringify(values)
+    });
+  },
+  grantPlatformTrialPilot(brandId, values, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/trial/pilot`, {
+      method: "POST", requiresAuth: true, signal, body: JSON.stringify(values)
     });
   },
   platformWorkspaceSetup(brandId, signal) {
