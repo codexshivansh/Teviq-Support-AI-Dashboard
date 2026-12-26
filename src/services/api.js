@@ -459,6 +459,11 @@ export const api = {
       requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ terms }), signal
     });
   },
+  setupInrMandate(brandId, reviewId, requestId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-checkout/mandate-setup`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ reviewId, requestId }), signal
+    });
+  },
   regionalPrepaidBalance(brandId, signal) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-prepaid-balance`, {
       requiresAuth: true, cache: 'no-store', signal
