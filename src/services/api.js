@@ -83,6 +83,19 @@ function platformTeamPage(path, after, signal) {
 }
 
 export const api = {
+  workspaceNotifications(brandId, { before, signal } = {}) {
+    const query = before ? `?before=${encodeURIComponent(before)}` : "";
+    return request(`/api/workspace-notifications/${encodeURIComponent(brandId)}${query}`, {
+      requiresAuth: true, cache: "no-store", signal
+    });
+  },
+  setWorkspaceNotificationRead(brandId, id, read, signal) {
+    const action = id ? encodeURIComponent(id) : "read-all";
+    return request(`/api/workspace-notifications/${encodeURIComponent(brandId)}/${action}`, {
+      method: "PUT", requiresAuth: true, signal, ...(id ? { body: JSON.stringify({ read }) } : {})
+    });
+  },
+
   platformWalletRefundDelegation(scopeId, signal) {
     return request(`/api/platform-team/workspace-scopes/${encodeURIComponent(scopeId)}/wallet-refund-delegation`, {
       requiresAuth: true, cache: "no-store", signal

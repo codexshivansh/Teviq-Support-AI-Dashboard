@@ -27,6 +27,7 @@ import { useTeviqAuth } from "../auth/AuthContext";
 import { getBrand } from "../data/brands";
 import { useBrands } from "../hooks/useBrands";
 import { useTheme } from "../theme/ThemeContext";
+import { NotificationBell, useNotificationCenter } from "./NotificationCenter";
 
 const navItems = [
   { id: "billing", label: "Plans & payment", icon: ShoppingBag },
@@ -373,6 +374,11 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
   const [open, setOpen] = useState(false);
   const brand = getBrand(brandId, workspaceMemberships);
   const isConversationsPage = activePage === "conversations";
+  const { isDemoSession } = useTeviqAuth();
+  const showNotifications = canManageBilling && !isDemoSession
+    && import.meta.env.VITE_WORKSPACE_NOTIFICATIONS_STAGING_ENABLED === "true";
+  const notificationCenter = useNotificationCenter(brandId, showNotifications);
+  const bell = showNotifications ? <NotificationBell center={notificationCenter} /> : null;
 
   const navigationToggle = useRef(null);
   const navigationPanel = useRef(null);
@@ -462,7 +468,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: brand.themeColor }} />
             <p className="max-w-[118px] truncate text-sm font-semibold sm:max-w-none">{brand.name}</p>
           </div>
-          <UserProfileControl compact />
+          <div className="flex items-center gap-2">{bell}<UserProfileControl compact /></div>
         </header>
         <div className="teviq-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className={`mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${isConversationsPage ? "xl:flex xl:h-full xl:min-h-0 xl:flex-col" : ""}`}>
@@ -473,7 +479,7 @@ export function Layout({ activePage, onNavigate, brandId, onBrandChange, isTeviq
               </div>
               {/* Workspace switching lives in the sidebar only (see WorkspaceSelector above) — this used
                  to render a second, duplicate switcher here plus a third one via PageHeader. */}
-              <UserProfileControl />
+              <div className="flex items-center gap-2">{bell}<UserProfileControl /></div>
             </div>
             <div className={isConversationsPage ? "xl:min-h-0 xl:flex-1" : ""}>
               {children}
