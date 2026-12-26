@@ -4,7 +4,7 @@ import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { billingTestAvailable } from '../lib/billingTest';
 import { walletUsageStatus } from '../lib/walletUsageStatus';
-import { formatCreditUnits } from '../lib/creditPresentation';
+import { formatCredits, formatCreditUnits } from '../lib/creditPresentation';
 import { formatWalletCredit as money } from '../lib/formatWalletCredit';
 import { formatSpendingCap, parseSpendingCap } from '../lib/spendingCaps';
 import { WalletAutoTopupPanel } from './WalletAutoTopupPanel';
@@ -220,9 +220,9 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
       {funding.includedFullyReserved && <p className="mt-3 text-muted">Remaining included credits are reserved for ongoing requests.</p>}
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {!trialOnly && <div className="rounded-2xl border border-line p-4"><p className="text-muted">Available prepaid credit</p><p className="mt-1 text-2xl font-semibold">{money(wallet.balance.availableSubpaise)}</p><p className="mt-1 text-muted">Reserved for ongoing requests: {money(wallet.balance.reservedSubpaise)}</p>
-          {wallet.prepaidRateSubpaisePerMillion && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerMillion)} per 1,000 credits of prepaid AI usage</p>}
+          {(wallet.prepaidRateSubpaisePerThousandCredits ?? wallet.prepaidRateSubpaisePerMillion) && <p className="mt-1 text-muted">{money(wallet.prepaidRateSubpaisePerThousandCredits ?? wallet.prepaidRateSubpaisePerMillion)} per 1,000 credits of prepaid AI usage</p>}
         </div>}
-        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included credits remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? credits(wallet.cycle.includedRemaining) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${credits(wallet.cycle.includedUsed)} used of ${credits(wallet.cycle.includedAllowance)} · resets ${date(wallet.cycle.endAt)} IST` : 'No active credit cycle'}</p>
+        <div className="rounded-2xl border border-line p-4"><p className="text-muted">Included credits remaining</p><p className="mt-1 text-2xl font-semibold">{wallet.cycle ? (wallet.cycle.availableCredits == null ? credits(wallet.cycle.includedRemaining) : formatCredits(wallet.cycle.availableCredits)) : '—'}</p><p className="mt-1 text-muted">{wallet.cycle ? `${(wallet.cycle.consumedCredits == null ? credits(wallet.cycle.includedUsed) : formatCredits(wallet.cycle.consumedCredits))} used of ${(wallet.cycle.allowanceCredits == null ? credits(wallet.cycle.includedAllowance) : formatCredits(wallet.cycle.allowanceCredits))} · resets ${date(wallet.cycle.endAt)} IST` : 'No active credit cycle'}</p>
           {funding.includedPercent !== null && <progress className="mt-3 w-full accent-indigo-600" max={100} value={funding.includedPercent} aria-label="Included credits used" />}
         </div>
       </div>
@@ -238,22 +238,21 @@ export function WalletUsagePanel({ brandId, trialOnly = false }) {
       </details>}
       <div className="mt-5 rounded-2xl border border-line p-4" aria-label="Credit usage breakdown">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h3 className="font-semibold">Usage by channel</h3><p className="mt-1 text-muted">Usage shows settled AI credits. Pending and unknown requests are shown separately.</p></div>
+          <div><h3 className="font-semibold">Usage by channel</h3><p className="mt-1 text-muted">Settled AI credits by channel.</p></div>
           <label className="text-muted">Time range <select value={usageRange} onChange={event => setUsageRange(event.target.value)} className="ml-2 rounded-xl border border-line bg-panel px-3 py-2 text-ink"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option></select></label>
         </div>
         {usageLoading && <p role="status" className="mt-4">Loading usage…</p>}
         {usageError && !usageLoading && <p role="alert" className="mt-4 text-amber-700 dark:text-amber-300">{usageError}</p>}
         {usage && !usageLoading && <>
-          <p className="mt-4 text-2xl font-semibold">{credits(usage.totalTokens)} <span className="text-sm font-normal text-muted">credits · {usage.completedRequests} settled requests</span></p>
+          <p className="mt-4 text-2xl font-semibold">{usage.consumedCredits == null ? credits(usage.totalTokens) : formatCredits(usage.consumedCredits)} <span className="text-sm font-normal text-muted">credits</span></p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3" aria-label="Usage funding breakdown">
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Included plan credits</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.includedTokens)}</p></div>
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Prepaid usage credits</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.prepaidTokens)}</p><p className="text-muted">Credit used: {money(usage.funding.creditSpentSubpaise)}</p></div>
-            <div className="rounded-xl border border-line p-3"><p className="text-muted">Historical unclassified</p><p className="mt-1 text-lg font-semibold">{credits(usage.funding.unclassifiedTokens)}</p><p className="text-muted">Earlier usage without a verified funding split.</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Included plan credits</p><p className="mt-1 text-lg font-semibold">{usage.funding.includedCredits == null ? credits(usage.funding.includedTokens) : formatCredits(usage.funding.includedCredits)}</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Prepaid usage credits</p><p className="mt-1 text-lg font-semibold">{usage.funding.prepaidCredits == null ? credits(usage.funding.prepaidTokens) : formatCredits(usage.funding.prepaidCredits)}</p><p className="text-muted">Credit used: {money(usage.funding.creditSpentSubpaise)}</p></div>
+            <div className="rounded-xl border border-line p-3"><p className="text-muted">Historical unclassified</p><p className="mt-1 text-lg font-semibold">{usage.funding.unclassifiedCredits == null ? credits(usage.funding.unclassifiedTokens) : formatCredits(usage.funding.unclassifiedCredits)}</p><p className="text-muted">Earlier usage without a verified funding split.</p></div>
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">{[['widget', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']].map(([key, label]) => <div key={key} className="rounded-xl border border-line p-3"><p className="text-muted">{label}</p><p className="mt-1 text-lg font-semibold">{credits(usage.channels[key])}</p></div>)}</div>
-          {usage.channels.unattributed !== '0' && <p className="mt-3 text-muted">Other or unattributed: {credits(usage.channels.unattributed)} credits</p>}
-          {usage.pendingRequests > 0 && <p className="mt-3 text-amber-700 dark:text-amber-300">{usage.pendingRequests} requests are pending or need review; their usage is not counted above yet.</p>}
-          <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{credits(row.tokens)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">{[['widget', 'Website'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram']].map(([key, label]) => <div key={key} className="rounded-xl border border-line p-3"><p className="text-muted">{label}</p><p className="mt-1 text-lg font-semibold">{usage.consumedCredits == null ? credits(usage.channels[key]) : formatCredits(usage.channels[key])}</p></div>)}</div>
+          {usage.channels.unattributed !== '0' && <p className="mt-3 text-muted">Other or unattributed: {usage.consumedCredits == null ? credits(usage.channels.unattributed) : formatCredits(usage.channels.unattributed)} credits</p>}
+          <details className="mt-4"><summary className="cursor-pointer font-medium">Daily usage</summary><ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-line">{usage.daily.map(row => <li key={row.day} className="flex justify-between gap-3 py-2"><span>{row.day}</span><strong>{row.credits == null ? credits(row.tokens) : formatCredits(row.credits)}</strong></li>)}</ul>{!usage.daily.length && <p className="mt-2 text-muted">No settled usage in this period.</p>}</details>
         </>}
       </div>
       {!trialOnly && billingTestAvailable() && (wallet.manualRechargeAvailable || openRecharge || rechargeId) && <div id="wallet-recharge" className="mt-5 scroll-mt-4 rounded-2xl border border-line p-4">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatCreditUnits } from "../lib/creditPresentation";
+import { formatCredits, formatCreditUnits } from "../lib/creditPresentation";
 import {
   AlertTriangle,
   Bot,
@@ -184,7 +184,7 @@ function AiTrialPanel({ brandId, isTeviqAdmin, teamMode }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-ink">AI access and usage</h2>
-          <p className="mt-1 text-sm text-muted">Website, WhatsApp and Instagram · resets at midnight India time · retries count as calls</p>
+          <p className="mt-1 text-sm text-muted">Website, WhatsApp and Instagram · usage day starts at midnight India time</p>
         </div>
         {usage?.meteringEnabled && isTeviqAdmin && !editing ? (
           <button type="button" onClick={() => setEditing(true)} className="rounded-xl border border-line bg-white/70 px-4 py-2 text-sm font-semibold text-ink hover:bg-white dark:bg-white/5 dark:hover:bg-white/10">
@@ -201,13 +201,20 @@ function AiTrialPanel({ brandId, isTeviqAdmin, teamMode }) {
       ) : null}
       {usage ? (
         <>
-          {usage.meteringEnabled ? <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">AI calls today<br /><strong className="mt-1 block text-xl text-ink">{usage.calls}{usage.trial?.no_cap ? " / No cap" : usage.trial?.enabled ? ` / ${usage.trial.max_calls_per_day}` : ""}</strong></p>
-            <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">AI credits today<br /><strong className="mt-1 block text-xl text-ink">{formatCreditUnits(BigInt(usage.tokens))}{usage.trial?.no_cap ? " / No cap" : usage.trial?.enabled ? ` / ${formatCreditUnits(BigInt(usage.trial.max_tokens_per_day))}` : ""}</strong></p>
-            {isTeviqAdmin && <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">Estimated Groq cost today<br /><strong className="mt-1 block text-xl text-ink">{usage.estimatedUsd == null ? "Unavailable" : `$${usage.estimatedUsd.toFixed(4)}`}</strong></p>}
-          </div> : null}
-          {usage.meteringEnabled ? <p className="mt-3 text-sm text-muted">Access: {usage.trial?.access_mode || (usage.trial?.enabled ? "trial" : "not configured")}. Remaining today: {usage.remainingCalls ?? "—"} calls · {usage.remainingTokens == null ? "—" : formatCreditUnits(BigInt(usage.remainingTokens))} credits. {usage.trial?.access_mode === "internal" ? "No expiry. Provider rate limits and availability still apply." : "Access dates and shared capacity may limit availability."}</p> : null}
-          {usage.meteringEnabled ? <p className="mt-2 text-xs text-muted">Calls include retries and are not the same as delivered replies. Unknown usage remains reserved against the credit limit. {isTeviqAdmin && "Cost is unavailable when usage or model pricing is unknown; check the provider invoice for final billing."}</p> : null}
+          {usage.meteringEnabled && <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">AI credits used today<br />
+              <strong className="mt-1 block text-xl text-ink">{typeof usage.creditsConsumed === "string"
+                ? formatCredits(usage.creditsConsumed)
+                : usage.tokens == null ? "—" : formatCreditUnits(BigInt(usage.tokens))}</strong>
+            </p>
+            {usage.trialExpiresAt && <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">Trial expiry<br />
+              <time dateTime={usage.trialExpiresAt}>{new Date(usage.trialExpiresAt).toLocaleString()}</time>
+            </p>}
+            {isTeviqAdmin && Object.hasOwn(usage, "estimatedUsd") &&
+              <p className="rounded-2xl border border-line bg-white/70 p-4 text-sm text-muted dark:bg-white/5">Estimated Groq cost today<br />
+                <strong className="mt-1 block text-xl text-ink">{usage.estimatedUsd == null ? "Unavailable" : `$${usage.estimatedUsd.toFixed(4)}`}</strong>
+              </p>}
+          </div>}
           {usage.meteringEnabled && isTeviqAdmin && draft && editing ? (
             <form onSubmit={save} className="mt-5 grid gap-4 border-t border-line pt-5 md:grid-cols-2">
               {draft.accessMode !== "internal" && <><label className="text-sm font-medium text-ink">Access starts (local time)<input required type="datetime-local" value={draft.startsAt} onChange={(event) => setDraft({ ...draft, startsAt: event.target.value })} className="mt-2 w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none focus:border-slate-400 dark:bg-white/5 dark:[color-scheme:dark]" /></label>
