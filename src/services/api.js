@@ -464,6 +464,26 @@ export const api = {
       requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ reviewId, requestId }), signal
     });
   },
+  quoteInrPrepaidRecharge(brandId, requestId, packageVersion, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-recharge/quote`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ requestId, packageVersion }), signal
+    });
+  },
+  acceptInrPrepaidQuote(brandId, quote, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-recharge/quote/accept`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ consentVersion: 'regional-prepaid-v1', quote }), signal
+    });
+  },
+  prepareInrPrepaidOrder(brandId, requestId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-recharge/order`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', body: JSON.stringify({ requestId }), signal
+    });
+  },
+  authorizeInrPrepaidWindow(brandId, quoteId, signal) {
+    return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-recharge/${encodeURIComponent(quoteId)}/checkout-window`, {
+      requiresAuth: true, cache: 'no-store', method: 'POST', signal
+    });
+  },
   regionalPrepaidBalance(brandId, signal) {
     return request(`/api/subscriptions/${encodeURIComponent(brandId)}/regional-prepaid-balance`, {
       requiresAuth: true, cache: 'no-store', signal
