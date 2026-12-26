@@ -83,6 +83,21 @@ function platformTeamPage(path, after, signal) {
 }
 
 export const api = {
+  issueQaTrialDelegation(delegateId, reviewReference) {
+    return request("/api/staging-trial-qa/grants", {
+      method: "POST", requiresAuth: true, body: JSON.stringify({ delegateId, reviewReference })
+    });
+  },
+  revokeQaTrialDelegation(delegationId) {
+    return request(`/api/staging-trial-qa/grants/${encodeURIComponent(delegationId)}`, {
+      method: "DELETE", requiresAuth: true
+    });
+  },
+  qaTrialDelegationAction(delegationId, payload) {
+    return request(`/api/staging-trial-qa/${encodeURIComponent(delegationId)}/actions`, {
+      method: "POST", requiresAuth: true, body: JSON.stringify(payload)
+    });
+  },
   workspaceNotifications(brandId, { before, signal } = {}) {
     const query = before ? `?before=${encodeURIComponent(before)}` : "";
     return request(`/api/workspace-notifications/${encodeURIComponent(brandId)}${query}`, {
