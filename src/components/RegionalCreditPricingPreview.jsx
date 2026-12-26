@@ -11,11 +11,9 @@ const positiveAmount = value => Number.isSafeInteger(value) && value > 0;
 const validVersion = value => typeof value === 'string' && /^[a-z0-9-]{1,80}$/.test(value);
 
 function readOffers(data) {
-  const { offers, trial } = data || {};
+  const { offers } = data || {};
   if (data?.preview !== 'regional-credit-preview-v1' || data.checkoutAvailable !== false ||
-      !Array.isArray(offers) || offers.length !== markets.length ||
-      trial?.requiresAutopay !== true || trial.accessHours !== 72 ||
-      trial.authorizationWindowHours !== 6 || trial.firstChargeAfterSetupHours !== 78) return null;
+      !Array.isArray(offers) || offers.length !== markets.length) return null;
 
   const validated = markets.map(region => {
     const offer = offers.find(candidate => candidate?.market === region.market);
@@ -26,7 +24,14 @@ function readOffers(data) {
         !includedChannels.every(channel => offer.channels.includes(channel)) ||
         !validVersion(offer.recharge?.version) || offer.recharge.priceQuantity !== 1000 ||
         !positiveAmount(offer.recharge.amountMinor)) return null;
-    return { ...region, offer };
+    const trial = offer.trial;
+    if (!trial) return { ...region, offer, trial: null };
+    const isIndiaV2 = region.market === 'india' && offer.version === 'credit-subscription-inr-v2';
+    const isUsdV1 = region.market === 'international' && offer.version === 'credit-subscription-usd-v1';
+    if ((!isIndiaV2 && !isUsdV1) || trial.requiresAutopay !== true || trial.authorizationWindowHours !== 6 ||
+        trial.maximumAccessHours !== 72 || trial.minimumAccessHours !== (isIndiaV2 ? 66 : 72) ||
+        trial.firstChargeAfterSetupHours !== (isIndiaV2 ? 72 : 78)) return null;
+    return { ...region, offer, trial };
   });
 
   return validated.every(Boolean) ? validated : null;
@@ -64,10 +69,12 @@ export function RegionalCreditPricingPreview() {
           <p className="text-xl font-semibold">{formatPrice(region.offer.amountMinor, region)} <span className="text-sm font-normal">per month</span></p>
           <p className="text-sm">1,000 monthly credits included</p>
           <p className="text-sm">{formatPrice(region.offer.recharge.amountMinor, region)} per additional 1,000 credits</p>
+          {region.trial && <p className="text-sm text-muted">Authorize AutoPay within 6 hours. Trial access lasts {region.trial.minimumAccessHours === region.trial.maximumAccessHours
+            ? region.trial.maximumAccessHours : `${region.trial.minimumAccessHours}–${region.trial.maximumAccessHours}`} hours after verified authorization.
+            The first debit is scheduled {region.trial.firstChargeAfterSetupHours} hours after setup.</p>}
         </article>)}
       </div>
-      <p className="text-sm text-muted">Each credit represents 1,000 tokens. Website, WhatsApp and Instagram are included. Applicable taxes and external messaging charges may apply.</p>
-      <p className="text-sm text-muted">Eligible verified businesses authorize AutoPay within six hours to receive at least 72 hours of trial access. The first debit is scheduled 78 hours after setup.</p>
+      <p className="text-sm text-muted">Website, WhatsApp and Instagram are included. Applicable taxes and external messaging charges may apply.</p>
       <p className="text-sm font-medium">Regional checkout and recharge are unavailable in this preview.</p>
     </>}
   </section>;

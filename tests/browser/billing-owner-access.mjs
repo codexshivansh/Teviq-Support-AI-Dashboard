@@ -1461,13 +1461,14 @@ test("regional pricing preview reads both markets for an owner without offering 
   const catalog = {
     preview: "regional-credit-preview-v1",
     checkoutAvailable: false,
-    trial: { requiresAutopay: true, accessHours: 72, authorizationWindowHours: 6, firstChargeAfterSetupHours: 78 },
     offers: [
       { market: "india", currency: "INR", version: "credit-subscription-inr-v2", interval: "month",
         amountMinor: 99900, monthlyCredits: 1000, channels,
+        trial: { requiresAutopay: true, authorizationWindowHours: 6, minimumAccessHours: 66, maximumAccessHours: 72, firstChargeAfterSetupHours: 72 },
         recharge: { version: "credit-recharge-inr-v2", amountMinor: 20000, priceQuantity: 1000 } },
       { market: "international", currency: "USD", version: "credit-subscription-usd-v1", interval: "month",
         amountMinor: 1999, monthlyCredits: 1000, channels,
+        trial: { requiresAutopay: true, authorizationWindowHours: 6, minimumAccessHours: 72, maximumAccessHours: 72, firstChargeAfterSetupHours: 78 },
         recharge: { version: "credit-recharge-usd-v1", amountMinor: 399, priceQuantity: 1000 } }
     ]
   };
@@ -1499,6 +1500,7 @@ test("regional pricing preview reads both markets for an owner without offering 
   await page.reload();
   for (const price of ["₹999", "₹200", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
   await panel.getByText("Regional checkout and recharge are unavailable in this preview.").waitFor();
+  await panel.getByRole("article").filter({ has: page.getByRole("heading", { name: "India", exact: true }) }).getByText(/first debit is scheduled 72 hours/).waitFor();
   assert.equal(await panel.getByRole("button").count(), 0);
   assert.equal(await panel.getByRole("link").count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
