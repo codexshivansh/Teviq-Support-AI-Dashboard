@@ -157,6 +157,20 @@ export const api = {
       method: "POST", body: JSON.stringify({ brandIds }), requiresAuth: true, signal
     });
   },
+  platformTrials(after, signal) {
+    const search = after ? `?${new URLSearchParams({ after })}` : "";
+    return request(`/api/platform-team/trials${search}`, { requiresAuth: true, cache: "no-store", signal });
+  },
+  updatePlatformTrial(brandId, values, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/trial`, {
+      method: "PATCH", requiresAuth: true, signal, body: JSON.stringify(values)
+    });
+  },
+  grantPlatformTrialPilot(brandId, values, signal) {
+    return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/trial/pilot`, {
+      method: "POST", requiresAuth: true, signal, body: JSON.stringify(values)
+    });
+  },
   platformWorkspaceSetup(brandId, signal) {
     return request(`/api/platform-team/workspaces/${encodeURIComponent(brandId)}/setup`, { requiresAuth: true, signal });
   },
