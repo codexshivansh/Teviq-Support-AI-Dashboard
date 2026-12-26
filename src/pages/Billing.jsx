@@ -782,7 +782,9 @@ function TrialBilling({ brandId, onOwnerAccessDenied }) {
         {scheduledDowngrade ? <>
           {downgradePlan && <>
             <p className="mt-2 font-medium">{downgradePlan.name} · ₹{((renewal?.amount ?? downgradePlan.amount_paise) / 100).toLocaleString('en-IN')} / month</p>
-            {Number.isSafeInteger(downgradePlan.included_tokens_per_paid_cycle) &&
+            {Number.isSafeInteger(downgradePlan.includedCredits) ?
+              <p>{downgradePlan.includedCredits.toLocaleString('en-IN')} included credits per paid cycle.</p> :
+              Number.isSafeInteger(downgradePlan.included_tokens_per_paid_cycle) &&
               <p>{formatCreditUnits(BigInt(downgradePlan.included_tokens_per_paid_cycle))} included credits per paid cycle.</p>}
           </>}
           <p className="mt-2">{isPaidPeriod ? <>Your current plan remains available until {paidUntil} IST. </> : null}The lower plan starts after Teviq verifies the next cycle’s payment.</p>
