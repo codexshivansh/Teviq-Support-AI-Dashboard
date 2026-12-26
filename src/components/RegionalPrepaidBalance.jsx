@@ -3,6 +3,8 @@ import { formatCreditUnits } from '../lib/creditPresentation';
 import { readRegionalPrepaidBalance } from '../lib/regionalPrepaidBalance';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { api } from '../services/api';
+import { InrPrepaidCheckout } from './InrPrepaidCheckout';
+import { verifiedInrPrepaidCapability } from '../lib/inrPrepaidCheckout';
 
 const categories = [
   ['availableTokens', 'Available'],
@@ -22,7 +24,7 @@ export function RegionalPrepaidBalance({ brandId, onOwnerAccessDenied }) {
     api.regionalPrepaidBalance(brandId, request.signal).then(response => {
       if (request.signal.aborted) return;
       const balance = readRegionalPrepaidBalance(response);
-      setView(balance ? { state: 'ready', balance } : { state: 'failed' });
+      setView(balance ? { state: 'ready', balance, checkout: verifiedInrPrepaidCapability(response, balance) } : { state: 'failed' });
     }).catch(error => {
       if (request.signal.aborted) return;
       if ([401, 403].includes(error.status)) {
@@ -51,6 +53,8 @@ export function RegionalPrepaidBalance({ brandId, onOwnerAccessDenied }) {
         </div>)}
       </dl>
     </>}
+    {view.checkout && <InrPrepaidCheckout key={view.checkout.packageVersion} brandId={brandId}
+      packageVersion={view.checkout.packageVersion} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {view.state !== 'loading' && <button type="button" className="rounded-xl border border-line px-4 py-2 text-sm font-semibold" onClick={() => {
       setView({ state: 'loading' });
       setRevision(value => value + 1);

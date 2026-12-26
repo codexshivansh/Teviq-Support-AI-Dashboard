@@ -1585,6 +1585,87 @@ test("owner reviews original USD mandate terms and retries the exact consent", {
   assert.equal(await region.count(), 0);
 });
 
+test("INR v2 keeps one setup request and treats the Checkout callback as unverified", { timeout: 60000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalConsent: true });
+  const now = Date.now();
+  const terms = {
+    consentVersion: "regional-mandate-inr-72h-v2", reviewId: "1a000000-0000-4000-8000-000000000011",
+    countryCode: "IN", countryPolicyVersion: "india-billing-country-v1",
+    priceVersion: "credit-subscription-inr-v2", currency: "INR",
+    netMinor: 99900, taxMinor: 0, totalMinor: 99900, authorizationMinor: 50,
+    billingInterval: "month", billingIntervalCount: 1, monthlyCredits: 1000,
+    channels: ["widget", "whatsapp", "instagram"], authorizationWindowHours: 6,
+    minimumTrialHoursFromVerifiedAuthorization: 66, maximumTrialHoursFromVerifiedAuthorization: 72,
+    firstDebitHoursFromSetup: 72, validUntil: new Date(now + 600000).toISOString()
+  };
+  const setup = {
+    status: "ready", checkoutAvailable: true, publicKeyId: "rzp_test_India",
+    subscriptionId: "sub_TestIndia", authorizationBefore: new Date(now + 6 * 3600000).toISOString(),
+    firstDebitAt: new Date(now + 72 * 3600000).toISOString()
+  };
+  let accepted = false;
+  let setupEnabled = false;
+  const requests = [];
+  await page.addInitScript(() => {
+    window.testRazorpayCalls = [];
+    window.Razorpay = class {
+      constructor(options) {
+        window.testRazorpayCalls.push({ key: options.key, subscription: options.subscription_id });
+        this.options = options;
+      }
+      open() { this.options.handler({ razorpay_payment_id: "pay_UnverifiedFixture" }); }
+    };
+  });
+  await page.route("https://checkout.razorpay.com/**", route => route.abort());
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    assert(path !== "/api/subscriptions/fixture" && !path.endsWith("/plans"), "Regional QA must not call the legacy billing router");
+    if (path.endsWith("/mandate-consent")) {
+      if (request.method() === "GET") {
+        return route.fulfill({ json: { terms, accepted, checkoutAvailable: false, setupAvailable: setupEnabled } });
+      }
+      assert.deepEqual(request.postDataJSON(), { terms });
+      accepted = true;
+      return route.fulfill({ json: { status: "accepted", checkoutAvailable: false } });
+    }
+    if (path.endsWith("/mandate-setup")) {
+      assert.equal(request.method(), "POST");
+      assert.equal(accepted && setupEnabled, true);
+      requests.push(request.postDataJSON());
+      return route.fulfill({ json: setup });
+    }
+    return route.fulfill({ status: 404 });
+  });
+
+  const region = page.getByRole("region", { name: "Reviewed regional subscription terms" });
+  const prepare = region.getByRole("button", { name: "Prepare Test Mode mandate" });
+  const open = region.getByRole("button", { name: "Open Razorpay Test Mode Checkout" });
+  await page.goto(url);
+  await region.getByText(/lasts 66 to 72 hours/).waitFor();
+  await region.getByRole("checkbox").check();
+  await region.getByRole("button", { name: "Accept reviewed terms" }).click();
+  await region.getByText("Reviewed terms accepted.").waitFor();
+  assert.equal(await prepare.count(), 0);
+  assert.equal(requests.length, 0);
+
+  setupEnabled = true;
+  await page.reload();
+  await prepare.click();
+  await region.getByText("Authorize before", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.testRazorpayCalls.length), 0);
+  assert.equal(requests.length, 1);
+
+  await page.reload();
+  await prepare.click();
+  await open.click();
+  await region.getByRole("status").filter({ hasText: "Teviq must verify it before starting trial access" }).waitFor();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests, Array(3).fill({ reviewId: terms.reviewId, requestId: requests[0].requestId }));
+  assert.deepEqual(await page.evaluate(() => window.testRazorpayCalls), [{ key: setup.publicKeyId, subscription: setup.subscriptionId }]);
+});
+
 test("regional payment evidence keeps exact currency, tax and owner-only visibility", { timeout: 120000 }, async t => {
   const { page, url } = await openFixture(t, { regionalPaidHistory: true });
   let owner = true;
@@ -1784,4 +1865,91 @@ test("regional prepaid balance separates blocked and held credits and hides on r
   await page.getByText("The workspace owner manages billing.").waitFor();
   assert.equal(await panel.count(), 0);
   assert.equal(reads, 3);
+});
+
+test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-side credits", { timeout: 60000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalPrepaidBalance: true });
+  const packageVersion = "fixture-inr-200";
+  const expiresAt = new Date(Date.now() + 600000).toISOString();
+  const balance = {
+    contractRequestId: "1a000000-0000-4000-8000-000000000015", currency: "INR",
+    commercialVersion: "credit-subscription-inr-v2", usagePriceVersion: "credit-recharge-inr-v2",
+    postedTokens: "0", availableTokens: "0", heldTokens: "0", consumedTokens: "0",
+    adjustmentBlockedTokens: "0", reviewBlockedTokens: "0"
+  };
+  let showCheckout = false;
+  let quote;
+  let windowMismatch = true;
+  const writes = [];
+  await page.addInitScript(() => {
+    window.prepaidRazorpay = [];
+    window.Razorpay = class {
+      constructor(options) {
+        this.options = options;
+        window.prepaidRazorpay.push([options.key, options.order_id, options.amount, options.currency]);
+      }
+      open() { this.options.handler({ razorpay_payment_id: "pay_UnverifiedWalletFixture" }); }
+    };
+  });
+  await page.route("https://checkout.razorpay.com/**", route => route.abort());
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/owner-access")) return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    assert(path !== "/api/subscriptions/fixture" && !path.endsWith("/plans"), "Regional QA must not call the legacy billing router");
+    if (path.endsWith("/regional-prepaid-balance")) return route.fulfill({
+      json: { balance, ...(showCheckout ? { checkout: { packageVersion, checkoutAvailable: true } } : {}) }
+    });
+    if (!path.includes("/regional-recharge/")) return route.fulfill({ status: 404 });
+    assert.equal(request.method(), "POST");
+    const body = request.postDataJSON();
+    writes.push([path, body]);
+    if (path.endsWith("/quote")) {
+      assert.equal(body.packageVersion, packageVersion);
+      quote = {
+        quoteId: body.requestId, packageVersion, priceVersion: "credit-recharge-inr-v2", currency: "INR",
+        creditTokens: 1000000, netMinor: 20000, totalMinor: 20000, taxBasisPoints: 0, taxMinor: 0, expiresAt
+      };
+      return route.fulfill({ json: { quote, checkoutAvailable: false } });
+    }
+    if (path.endsWith("/quote/accept")) {
+      assert.deepEqual(body, { consentVersion: "regional-prepaid-v1", quote });
+      return route.fulfill({ json: { status: "already_accepted", checkoutAvailable: false } });
+    }
+    if (path.endsWith("/order")) {
+      assert.deepEqual(body, { requestId: quote.quoteId });
+      return route.fulfill({ json: { status: "already_bound", checkoutAvailable: false } });
+    }
+    assert(path.endsWith("/" + quote.quoteId + "/checkout-window"));
+    return route.fulfill({ json: {
+      accessMode: "paid", checkoutAvailable: true, checkoutBefore: expiresAt,
+      orderId: "order_IndiaQA", amountMinor: windowMismatch ? 20001 : 20000, currency: "INR", publicKeyId: "rzp_test_India"
+    } });
+  });
+
+  const panel = page.getByRole("region", { name: /regional prepaid credit balance/i });
+  const review = panel.getByRole("button", { name: "Review ₹200 Test Mode recharge" });
+  const open = panel.getByRole("button", { name: "Accept quote and open Test Mode Checkout" });
+  await page.goto(url);
+  await panel.getByText("Original billing currency INR", { exact: false }).waitFor();
+  assert.equal(await review.count(), 0);
+  assert.deepEqual(writes, []);
+
+  showCheckout = true;
+  await page.reload();
+  await review.click();
+  const originalId = quote.quoteId;
+  await open.click();
+  await panel.getByRole("status").filter({ hasText: "Recharge could not be confirmed" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), []);
+
+  windowMismatch = false;
+  await page.reload();
+  await review.click();
+  assert.equal(quote.quoteId, originalId);
+  await open.click();
+  await panel.getByRole("status").filter({ hasText: "after Teviq verifies and posts the payment" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), [["rzp_test_India", "order_IndiaQA", 20000, "INR"]]);
+  assert.equal(await panel.getByText("0 credits", { exact: true }).count(), 6);
+  assert.equal(writes.length, 8);
 });

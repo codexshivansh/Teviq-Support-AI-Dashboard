@@ -42,7 +42,7 @@ export function Billing({ brandId }) {
 }
 
 function OwnerBilling({ brandId }) {
-  const [authorized, setAuthorized] = useState(false);
+  const [mode, setMode] = useState(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -51,7 +51,7 @@ function OwnerBilling({ brandId }) {
   const hideBilling = useCallback(message => {
     ownerCheck.current?.abort();
     ownerCheck.current = null;
-    setAuthorized(false);
+    setMode(null);
     setChecking(false);
     setError(message);
   }, []);
@@ -62,9 +62,9 @@ function OwnerBilling({ brandId }) {
       if (ownerCheck.current || document.visibilityState !== 'visible') return;
       const controller = startWorkspaceAccessCheck(() => hideBilling('Billing access could not be checked.'));
       ownerCheck.current = controller;
-      api.checkBillingOwnerAccess(brandId, controller.signal).then(() => {
+      api.checkBillingOwnerAccess(brandId, controller.signal).then(access => {
         if (controller.signal.aborted) return;
-        setAuthorized(true);
+        setMode(access?.billingMode === 'regional-inr-qa' ? 'regional-inr-qa' : 'legacy');
         setChecking(false);
         setError('');
       }).catch(failure => {
@@ -106,8 +106,23 @@ function OwnerBilling({ brandId }) {
         setRevision(value => value + 1);
       }}>Check billing access again</button>
     </section>}
-    {authorized && <div hidden={checking}><TrialBilling brandId={brandId} onOwnerAccessDenied={denyBilling} /></div>}
+    {mode && <div hidden={checking}>
+      {mode === 'regional-inr-qa'
+        ? <RegionalQaBilling brandId={brandId} onOwnerAccessDenied={denyBilling} />
+        : <TrialBilling brandId={brandId} onOwnerAccessDenied={denyBilling} />}
+    </div>}
   </>;
+}
+
+function RegionalQaBilling({ brandId, onOwnerAccessDenied }) {
+  return <section className="mx-auto max-w-5xl space-y-5 px-2 py-5 text-ink sm:px-6">
+    <h1 className="text-3xl font-semibold tracking-tight">India billing · Test Mode</h1>
+    {import.meta.env.VITE_REGIONAL_CREDIT_PRICING_TEST_ENABLED === 'true' && <RegionalCreditPricingPreview />}
+    {import.meta.env.VITE_REGIONAL_MANDATE_CONSENT_TEST_ENABLED === 'true' &&
+      <RegionalMandateConsent brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
+    {import.meta.env.VITE_REGIONAL_PREPAID_BALANCE_TEST_ENABLED === 'true' &&
+      <RegionalPrepaidBalance brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
+  </section>;
 }
 
 function WorkspaceRetention({ brandId, subscription }) {

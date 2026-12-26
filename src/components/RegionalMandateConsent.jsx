@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { api } from '../services/api';
+import { InrMandateCheckout } from './InrMandateCheckout';
 
 const channels = ['widget', 'whatsapp', 'instagram'];
 const versions = { INR: 'credit-subscription-inr-v2', USD: 'credit-subscription-usd-v1' };
 const consentFields = [
   'consentVersion', 'reviewId', 'countryCode', 'countryPolicyVersion', 'priceVersion', 'currency',
   'netMinor', 'taxMinor', 'totalMinor', 'authorizationMinor', 'billingInterval', 'billingIntervalCount',
-  'monthlyCredits', 'channels', 'authorizationWindowHours', 'trialHoursFromVerifiedAuthorization',
+  'monthlyCredits', 'channels', 'authorizationWindowHours',
   'firstDebitHoursFromSetup', 'validUntil'
 ];
 const versionPattern = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
@@ -15,9 +16,13 @@ const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function reviewedTerms(response) {
   const terms = response?.terms;
+  const isInrV2 = terms?.consentVersion === 'regional-mandate-inr-72h-v2';
+  const timingFields = isInrV2 ? ['minimumTrialHoursFromVerifiedAuthorization', 'maximumTrialHoursFromVerifiedAuthorization']
+    : ['trialHoursFromVerifiedAuthorization'];
+  const expectedFields = [...consentFields, ...timingFields];
   if (response?.checkoutAvailable !== false || !terms ||
-      Object.keys(terms).length !== consentFields.length || !consentFields.every(field => Object.hasOwn(terms, field)) ||
-      terms.consentVersion !== 'regional-mandate-v1' || !uuidPattern.test(terms.reviewId) ||
+      Object.keys(terms).length !== expectedFields.length || !expectedFields.every(field => Object.hasOwn(terms, field)) ||
+      (!isInrV2 && terms.consentVersion !== 'regional-mandate-v1') || !uuidPattern.test(terms.reviewId) ||
       !/^[A-Z]{2}$/.test(terms.countryCode) || !versionPattern.test(terms.countryPolicyVersion) ||
       terms.currency !== (terms.countryCode === 'IN' ? 'INR' : 'USD') ||
       terms.priceVersion !== versions[terms.currency] ||
@@ -26,7 +31,10 @@ function reviewedTerms(response) {
       terms.authorizationMinor <= 0 || terms.billingInterval !== 'month' || terms.billingIntervalCount !== 1 ||
       terms.monthlyCredits !== 1000 || !Array.isArray(terms.channels) || terms.channels.length !== channels.length ||
       !channels.every(channel => terms.channels.includes(channel)) || terms.authorizationWindowHours !== 6 ||
-      terms.trialHoursFromVerifiedAuthorization !== 72 || terms.firstDebitHoursFromSetup !== 78 ||
+      (isInrV2 ? (terms.countryCode !== 'IN' || terms.countryPolicyVersion !== 'india-billing-country-v1' ||
+        terms.totalMinor !== 99900 || terms.taxMinor !== 0 || terms.minimumTrialHoursFromVerifiedAuthorization !== 66 ||
+        terms.maximumTrialHoursFromVerifiedAuthorization !== 72 || terms.firstDebitHoursFromSetup !== 72)
+        : (terms.trialHoursFromVerifiedAuthorization !== 72 || terms.firstDebitHoursFromSetup !== 78)) ||
       typeof terms.validUntil !== 'string' || !(Date.parse(terms.validUntil) > Date.now())) return null;
   return terms;
 }
@@ -34,6 +42,7 @@ function reviewedTerms(response) {
 export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
   const [terms, setTerms] = useState(null);
   const [accepted, setAccepted] = useState(false);
+  const [setupAvailable, setSetupAvailable] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
@@ -47,6 +56,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
       const verified = reviewedTerms(response);
       if (verified && (response.accepted === undefined || typeof response.accepted === 'boolean')) {
         setAccepted(response.accepted === true);
+        setSetupAvailable(response.setupAvailable === true);
         setTerms(verified);
       } else {
         setNotice('The reviewed terms are unavailable.');
@@ -82,6 +92,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
 
   function reload() {
     setAccepted(false);
+    setSetupAvailable(false);
     setTerms(null);
     setConfirmed(false);
     setNotice('');
@@ -116,6 +127,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
         throw new Error('Invalid consent response');
       }
       setAccepted(true);
+      setSetupAvailable(result.setupAvailable === true);
     } catch (error) {
       if (request.signal.aborted) return;
       if ([401, 403].includes(error.status)) onOwnerAccessDenied();
@@ -137,6 +149,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
 
   if (!terms && !notice) return null;
 
+  const isInrV2 = terms?.consentVersion === 'regional-mandate-inr-72h-v2';
   const expires = terms && new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
   }).format(Date.parse(terms.validUntil));
@@ -153,10 +166,16 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
         <div><dt className="text-muted">Total per month</dt><dd className="font-semibold">{money.format(terms.totalMinor / 100)}</dd></div>
         <div><dt className="text-muted">Authorization amount</dt><dd>{money.format(terms.authorizationMinor / 100)}</dd></div>
       </dl>
-      <p className="text-sm">Includes 1,000 monthly credits and Website, WhatsApp and Instagram. Each credit represents 1,000 tokens. External messaging charges may apply.</p>
-      <p className="text-sm">Authorize AutoPay within six hours of setup for 72 hours of trial access from verified authorization. The first monthly debit is scheduled 78 hours after setup.</p>
+      <p className="text-sm">{isInrV2
+        ? 'Includes 1,000 monthly credits. Each credit represents 1,000 tokens.'
+        : 'Includes 1,000 monthly credits and Website, WhatsApp and Instagram. Each credit represents 1,000 tokens. External messaging charges may apply.'}</p>
+      <p className="text-sm">{isInrV2
+        ? 'Authorize AutoPay within six hours of setup. Your free trial starts after verified authorization and lasts 66 to 72 hours. The first ₹999 monthly debit is scheduled 72 hours after setup.'
+        : 'Authorize AutoPay within six hours of setup for 72 hours of trial access from verified authorization. The first monthly debit is scheduled 78 hours after setup.'}</p>
       {!accepted && <p className="text-sm text-muted">Terms expire <time dateTime={terms.validUntil}>{expires}</time>.</p>}
-      <p className="text-sm text-muted">Checkout is unavailable. Saving consent does not start setup or the trial.</p>
+      <p className="text-sm text-muted">{setupAvailable
+        ? 'Saving consent does not start setup or the trial.'
+        : 'Checkout is unavailable. Saving consent does not start setup or the trial.'}</p>
       {accepted ? <p role="status" className="text-sm font-semibold">Reviewed terms accepted.</p> : <>
         <label className="flex gap-2 text-sm">
           <input type="checkbox" className="mt-0.5" checked={confirmed} disabled={saving}
@@ -168,6 +187,8 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
         </button>
       </>}
     </form>}
+    {isInrV2 && accepted && setupAvailable &&
+      <InrMandateCheckout key={terms.reviewId} brandId={brandId} reviewId={terms.reviewId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {notice && <p role="alert" className="text-sm">{notice}</p>}
     {!terms && <button type="button" className="rounded-xl border border-line px-4 py-2 text-sm" onClick={reload}>
       Load reviewed terms
