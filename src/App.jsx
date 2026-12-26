@@ -7,7 +7,7 @@ import { useBrands } from "./hooks/useBrands";
 import { LoginPage } from "./components/LoginPage";
 import { useTeviqAuth } from "./auth/AuthContext";
 import { setAuthTokenGetter } from "./services/api";
-import { platformInvitationPath, platformTeamAvailable, platformTeamPath } from "./lib/platformTeam";
+import { platformInvitationPath, platformTeamAvailable, platformTeamPath, qaTrialDelegationPath, qaTrialDelegationAvailable } from "./lib/platformTeam";
 import { workspaceActivityPath, workspaceInvitationPath, workspaceTeamAvailable } from "./lib/workspaceTeam";
 
 rememberPurchase(window.location.search, sessionStorage);
@@ -25,6 +25,11 @@ const Playground = lazyNamed(() => import("./pages/Playground"), "Playground");
 const ShopifyStatus = lazyNamed(() => import("./pages/ShopifyStatus"), "ShopifyStatus");
 const AnalyticsPreview = lazyNamed(() => import("./pages/AnalyticsPreview"), "AnalyticsPreview");
 const WidgetInstall = lazyNamed(() => import("./pages/WidgetInstall"), "WidgetInstall");
+const qaTrialBuild = import.meta.env.MODE === "billing-test" &&
+  import.meta.env.VITE_QA_TRIAL_DELEGATION_STAGING_ENABLED === "true";
+const QaTrialDelegation = qaTrialBuild
+  ? lazyNamed(() => import("./pages/QaTrialDelegation"), "QaTrialDelegation")
+  : null;
 const PlatformTeam = lazyNamed(() => import("./pages/PlatformTeam"), "PlatformTeam");
 const WorkspaceActivity = lazyNamed(() => import("./pages/WorkspaceActivity"), "WorkspaceActivity");
 const WorkspaceInvitation = lazyNamed(() => import("./pages/WorkspaceInvitation"), "WorkspaceInvitation");
@@ -147,13 +152,14 @@ function WorkspaceLoading({ fullScreen = false }) {
 
 export default function App() {
   const auth = useTeviqAuth();
+  const qaTrialPage = qaTrialBuild && qaTrialDelegationAvailable() && window.location.pathname === qaTrialDelegationPath;
   const platformBillingPage = platformTeamAvailable() && window.location.pathname === pagePaths["admin-billing"];
   const platformInvitationPage = platformTeamAvailable() && window.location.pathname === platformInvitationPath;
   const platformPage = platformTeamAvailable() && (window.location.pathname === platformTeamPath || platformBillingPage || platformInvitationPage);
   const teamMode = workspaceTeamAvailable();
   const activityPage = teamMode && window.location.pathname === workspaceActivityPath;
   const { brands, loading: brandsLoading, error: brandsError } = useBrands(
-    auth.isAuthenticated && !activityPage && (!platformPage || (teamMode && !auth.isDemoSession && !platformInvitationPage)),
+    auth.isAuthenticated && !activityPage && !qaTrialPage && (!platformPage || (teamMode && !auth.isDemoSession && !platformInvitationPage)),
     { refreshMembership: true, accountId: auth.user?.id }
   );
   const [activePage, setActivePage] = useState(() => pageFromPath(window.location.pathname));
@@ -201,19 +207,19 @@ export default function App() {
   }, [auth]);
 
   useEffect(() => {
-    if (platformPage || activityPage || !activeBrandId) return;
+    if (platformPage || activityPage || qaTrialPage || !activeBrandId) return;
     try {
       localStorage.setItem("teviq:selectedBrandId", activeBrandId);
     } catch {
       // Local storage can be unavailable in restricted browsers; ignore for demo mode.
     }
-  }, [activeBrandId, activityPage, platformPage]);
+  }, [activeBrandId, activityPage, platformPage, qaTrialPage]);
 
   useEffect(() => {
-    if (platformPage || activityPage || !auth.isAuthenticated || (teamMode && brandsLoading)) return;
+    if (platformPage || activityPage || qaTrialPage || !auth.isAuthenticated || (teamMode && brandsLoading)) return;
     if (brandId === activeBrandId) return;
     setBrandId(activeBrandId);
-  }, [activeBrandId, activityPage, auth.isAuthenticated, brandId, brandsLoading, platformPage, teamMode]);
+  }, [activeBrandId, activityPage, auth.isAuthenticated, brandId, brandsLoading, platformPage, qaTrialPage, teamMode]);
 
   useEffect(() => {
     const handlePopState = () => setActivePage(pageFromPath(window.location.pathname));
@@ -241,7 +247,20 @@ export default function App() {
   }
 
   if (!auth.isAuthenticated) {
-    return <LoginPage returnPath={platformBillingPage ? pagePaths["admin-billing"] : platformInvitationPage ? platformInvitationPath : platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
+    return <LoginPage returnPath={qaTrialPage ? qaTrialDelegationPath : platformBillingPage ? pagePaths["admin-billing"] : platformInvitationPage ? platformInvitationPath : platformPage ? platformTeamPath : activityPage ? workspaceActivityPath : invitationPage ? workspaceInvitationPath : undefined} />;
+  }
+
+  if (qaTrialPage) {
+    const signOut = () => auth.signOut({ redirectUrl: qaTrialDelegationPath });
+    if (auth.isDemoSession) {
+      return <main className="p-6">
+        <p>A Clerk staging account is required.</p>
+        <button type="button" onClick={signOut}>Sign out</button>
+      </main>;
+    }
+    return <Suspense fallback={<WorkspaceLoading fullScreen />}>
+      <QaTrialDelegation key={auth.user?.id} onSignOut={signOut} />
+    </Suspense>;
   }
 
   if (platformInvitationPage) {
