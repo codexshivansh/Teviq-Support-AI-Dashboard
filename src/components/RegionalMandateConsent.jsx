@@ -166,7 +166,9 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
         <div><dt className="text-muted">Total per month</dt><dd className="font-semibold">{money.format(terms.totalMinor / 100)}</dd></div>
         <div><dt className="text-muted">Authorization amount</dt><dd>{money.format(terms.authorizationMinor / 100)}</dd></div>
       </dl>
-      <p className="text-sm">Includes 1,000 monthly credits and Website, WhatsApp and Instagram. Each credit represents 1,000 tokens. External messaging charges may apply.</p>
+      <p className="text-sm">{isInrV2
+        ? 'Includes 1,000 monthly credits. Each credit represents 1,000 tokens.'
+        : 'Includes 1,000 monthly credits and Website, WhatsApp and Instagram. Each credit represents 1,000 tokens. External messaging charges may apply.'}</p>
       <p className="text-sm">{isInrV2
         ? 'Authorize AutoPay within six hours of setup. Your free trial starts after verified authorization and lasts 66 to 72 hours. The first ₹999 monthly debit is scheduled 72 hours after setup.'
         : 'Authorize AutoPay within six hours of setup for 72 hours of trial access from verified authorization. The first monthly debit is scheduled 78 hours after setup.'}</p>

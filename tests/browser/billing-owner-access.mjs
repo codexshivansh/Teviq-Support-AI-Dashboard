@@ -1620,9 +1620,8 @@ test("INR v2 keeps one setup request and treats the Checkout callback as unverif
   await page.route("**/api/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
-    if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (path.endsWith("/owner-access")) return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    assert(path !== "/api/subscriptions/fixture" && !path.endsWith("/plans"), "Regional QA must not call the legacy billing router");
     if (path.endsWith("/mandate-consent")) {
       if (request.method() === "GET") {
         return route.fulfill({ json: { terms, accepted, checkoutAvailable: false, setupAvailable: setupEnabled } });
@@ -1896,9 +1895,8 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
   await page.route("**/api/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path.endsWith("/owner-access")) return route.fulfill({ status: 204 });
-    if (path === "/api/subscriptions/fixture") return route.fulfill({ json: { subscription: null } });
-    if (path.endsWith("/plans")) return route.fulfill({ json: { checkoutAvailability: "unavailable" } });
+    if (path.endsWith("/owner-access")) return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    assert(path !== "/api/subscriptions/fixture" && !path.endsWith("/plans"), "Regional QA must not call the legacy billing router");
     if (path.endsWith("/regional-prepaid-balance")) return route.fulfill({
       json: { balance, ...(showCheckout ? { checkout: { packageVersion, checkoutAvailable: true } } : {}) }
     });
