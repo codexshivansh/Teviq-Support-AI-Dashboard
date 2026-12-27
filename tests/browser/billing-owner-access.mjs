@@ -1466,7 +1466,7 @@ test("regional pricing preview reads both markets for an owner without offering 
       { market: "india", currency: "INR", version: "credit-subscription-inr-v2", interval: "month",
         amountMinor: 99900, monthlyCredits: 1000, channels,
         trial: { requiresAutopay: true, authorizationWindowHours: 6, minimumAccessHours: 66, maximumAccessHours: 72, firstChargeAfterSetupHours: 72 },
-        recharge: { version: "credit-recharge-inr-v2", amountMinor: 20000, priceQuantity: 1000 } },
+        recharge: { version: "credit-recharge-inr-v3", amountMinor: 19900, priceQuantity: 1000 } },
       { market: "international", currency: "USD", version: "credit-subscription-usd-v1", interval: "month",
         amountMinor: 1999, monthlyCredits: 1000, channels,
         trial: { requiresAutopay: true, authorizationWindowHours: 6, minimumAccessHours: 72, maximumAccessHours: 72, firstChargeAfterSetupHours: 78 },
@@ -1499,7 +1499,7 @@ test("regional pricing preview reads both markets for an owner without offering 
 
   owner = true;
   await page.reload();
-  for (const price of ["₹999", "₹200", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
+  for (const price of ["₹999", "₹199", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
   await panel.getByText("Regional checkout and recharge are unavailable in this preview.").waitFor();
   await panel.getByRole("article").filter({ has: page.getByRole("heading", { name: "India", exact: true }) }).getByText(/first debit is scheduled 72 hours/).waitFor();
   assert.equal(await panel.getByRole("button").count(), 0);
@@ -1870,7 +1870,7 @@ test("regional prepaid balance separates blocked and held credits and hides on r
   assert.equal(reads, 3);
 });
 
-test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-side credits", { timeout: 60000 }, async t => {
+test("INR ₹199 wallet Checkout keeps one reviewed quote and grants no browser-side credits", { timeout: 60000 }, async t => {
   const { page, url } = await openFixture(t, { regionalPrepaidBalance: true });
   const packageVersion = "fixture-inr-200";
   const expiresAt = new Date(Date.now() + 600000).toISOString();
@@ -1910,8 +1910,8 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
     if (path.endsWith("/quote")) {
       assert.equal(body.packageVersion, packageVersion);
       quote = {
-        quoteId: body.requestId, packageVersion, priceVersion: "credit-recharge-inr-v2", currency: "INR",
-        creditTokens: 1000000, netMinor: 20000, totalMinor: 20000, taxBasisPoints: 0, taxMinor: 0, expiresAt
+        quoteId: body.requestId, packageVersion, priceVersion: "credit-recharge-inr-v3", currency: "INR",
+        creditTokens: 1000000, netMinor: 19900, totalMinor: 19900, taxBasisPoints: 0, taxMinor: 0, expiresAt
       };
       return route.fulfill({ json: { quote, checkoutAvailable: false } });
     }
@@ -1926,12 +1926,12 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
     assert(path.endsWith("/" + quote.quoteId + "/checkout-window"));
     return route.fulfill({ json: {
       accessMode: "paid", checkoutAvailable: true, checkoutBefore: expiresAt,
-      orderId: "order_IndiaQA", amountMinor: windowMismatch ? 20001 : 20000, currency: "INR", publicKeyId: "rzp_test_India"
+      orderId: "order_IndiaQA", amountMinor: windowMismatch ? 20000 : 19900, currency: "INR", publicKeyId: "rzp_test_India"
     } });
   });
 
   const panel = page.getByRole("region", { name: /regional prepaid credit balance/i });
-  const review = panel.getByRole("button", { name: "Review ₹200 Test Mode recharge" });
+  const review = panel.getByRole("button", { name: "Review Test Mode recharge" });
   const open = panel.getByRole("button", { name: "Accept quote and open Test Mode Checkout" });
   await page.goto(url);
   await panel.getByText("Original billing currency INR", { exact: false }).waitFor();
@@ -1942,6 +1942,7 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
   await page.reload();
   await review.click();
   const originalId = quote.quoteId;
+  await panel.getByText("1,000 prepaid credits. Total ₹199.00. GST collected ₹0.").waitFor();
   await open.click();
   await panel.getByRole("status").filter({ hasText: "Recharge could not be confirmed" }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), []);
@@ -1952,7 +1953,7 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
   assert.equal(quote.quoteId, originalId);
   await open.click();
   await panel.getByRole("status").filter({ hasText: "after Teviq verifies and posts the payment" }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), [["rzp_test_India", "order_IndiaQA", 20000, "INR"]]);
+  assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), [["rzp_test_India", "order_IndiaQA", 19900, "INR"]]);
   assert.equal(await panel.getByText("0 credits", { exact: true }).count(), 6);
   assert.equal(writes.length, 8);
 });

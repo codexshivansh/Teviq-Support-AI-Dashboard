@@ -1,4 +1,8 @@
 const packagePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const reviewedPriceMinor = new Map([
+  ['credit-recharge-inr-v2', 20_000],
+  ['credit-recharge-inr-v3', 19_900]
+]);
 
 export function verifiedInrPrepaidCapability(response, balance) {
   const checkout = response?.checkout;
@@ -9,10 +13,11 @@ export function verifiedInrPrepaidCapability(response, balance) {
 
 export function verifiedInrPrepaidQuote(response, requestId, packageVersion, now = Date.now()) {
   const quote = response?.quote;
+  const amountMinor = reviewedPriceMinor.get(quote?.priceVersion);
   return response?.checkoutAvailable === false && quote?.quoteId === requestId &&
-    quote.packageVersion === packageVersion && quote.priceVersion === 'credit-recharge-inr-v2' &&
-    quote.currency === 'INR' && quote.creditTokens === 1_000_000 && quote.netMinor === 20_000 &&
-    quote.taxBasisPoints === 0 && quote.taxMinor === 0 && quote.totalMinor === 20_000 &&
+    quote.packageVersion === packageVersion && amountMinor !== undefined &&
+    quote.currency === 'INR' && quote.creditTokens === 1_000_000 && quote.netMinor === amountMinor &&
+    quote.taxBasisPoints === 0 && quote.taxMinor === 0 && quote.totalMinor === amountMinor &&
     typeof quote.expiresAt === 'string' && Date.parse(quote.expiresAt) > now ? quote : null;
 }
 
