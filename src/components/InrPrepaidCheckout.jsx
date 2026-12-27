@@ -4,6 +4,7 @@ import { verifiedInrPrepaidQuote, verifiedInrPrepaidWindow } from '../lib/inrPre
 import { loadCheckout } from '../lib/razorpayCheckout';
 import { useCheckoutLifecycle } from '../lib/useCheckoutLifecycle';
 import { getBillingAttemptId } from '../lib/billingAttemptId';
+import { formatMinorCurrency } from '../lib/minorCurrency';
 
 export function InrPrepaidCheckout({ brandId, packageVersion, onOwnerAccessDenied }) {
   const lifecycle = useCheckoutLifecycle(brandId);
@@ -72,10 +73,10 @@ export function InrPrepaidCheckout({ brandId, packageVersion, onOwnerAccessDenie
   }
 
   return <div className="space-y-2">
-    {quote && <p className="text-sm">1,000 prepaid credits. Total ₹200. GST collected ₹0.</p>}
+    {quote && <p className="text-sm">1,000 prepaid credits. Total {formatMinorCurrency(String(quote.totalMinor), 'INR')}. GST collected ₹0.</p>}
     {!submitted && <button type="button" disabled={busy} onClick={continueRecharge}
       className="rounded-xl border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50">
-      {busy ? 'Verifying recharge…' : quote ? 'Accept quote and open Test Mode Checkout' : 'Review ₹200 Test Mode recharge'}
+      {busy ? 'Verifying recharge…' : quote ? 'Accept quote and open Test Mode Checkout' : 'Review Test Mode recharge'}
     </button>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
   </div>;

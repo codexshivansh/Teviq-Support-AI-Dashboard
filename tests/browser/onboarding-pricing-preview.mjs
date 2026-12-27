@@ -48,7 +48,7 @@ test("unassigned staging onboarding compares public regional prices and continue
     offers: [
       { market: "india", currency: "INR", version: "credit-subscription-inr-v2", interval: "month",
         amountMinor: 99900, monthlyCredits: 1000, channels,
-        recharge: { version: "credit-recharge-inr-v2", amountMinor: 20000, priceQuantity: 1000 } },
+        recharge: { version: "credit-recharge-inr-v3", amountMinor: 19900, priceQuantity: 1000 } },
       { market: "international", currency: "USD", version: "credit-subscription-usd-v1", interval: "month",
         amountMinor: 1999, monthlyCredits: 1000, channels,
         recharge: { version: "credit-recharge-usd-v1", amountMinor: 399, priceQuantity: 1000 } }
@@ -87,7 +87,7 @@ test("unassigned staging onboarding compares public regional prices and continue
   const panel = page.getByRole("region", { name: "Regional credit pricing preview" });
   await open();
   await setup.waitFor();
-  for (const price of ["₹999", "₹200", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
+  for (const price of ["₹999", "₹199", "$19.99", "$3.99"]) await panel.getByText(price, { exact: false }).waitFor();
   await panel.getByText("Regional checkout and recharge are unavailable in this preview.").waitFor();
   assert.equal(await panel.locator("button, a, input, select").count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
