@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false, regionalPaidCaps = false, regionalPrepaidBalance = false } = {}) {
+async function openFixture(t, { regionalPreview = false, regionalConsent = false, regionalPaidHistory = false, regionalPaidCaps = false, regionalPrepaidBalance = false, regionalWebsiteUsage = false } = {}) {
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     logLevel: "error",
@@ -14,6 +14,7 @@ async function openFixture(t, { regionalPreview = false, regionalConsent = false
       "import.meta.env.VITE_REGIONAL_PAID_CAP_SETTINGS_TEST_ENABLED": JSON.stringify(String(regionalPaidCaps)),
       "import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED": JSON.stringify(String(regionalPaidHistory)),
       "import.meta.env.VITE_REGIONAL_PREPAID_BALANCE_TEST_ENABLED": JSON.stringify(String(regionalPrepaidBalance)),
+      "import.meta.env.VITE_REGIONAL_WEBSITE_USAGE_TEST_ENABLED": JSON.stringify(String(regionalWebsiteUsage)),
     },
     plugins: [{
       name: "billing-owner-access-fixture",
@@ -1954,4 +1955,80 @@ test("INR ₹200 wallet Checkout keeps one reviewed quote and grants no browser-
   assert.deepEqual(await page.evaluate(() => window.prepaidRazorpay), [["rzp_test_India", "order_IndiaQA", 20000, "INR"]]);
   assert.equal(await panel.getByText("0 credits", { exact: true }).count(), 6);
   assert.equal(writes.length, 8);
+});
+
+test("regional Website usage renders settled credits, verified average and hides on owner denial", { timeout: 30000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalWebsiteUsage: true, regionalPaidHistory: true });
+  await page.clock.setFixedTime(new Date("2026-12-26T20:00:00Z"));
+  let sample = "insufficient";
+  let authorized = true;
+  await page.route("**/api/**", route => {
+    const request = route.request();
+    const endpoint = new URL(request.url());
+    assert.equal(request.method(), "GET");
+    assert.equal(request.headers().authorization, "Bearer fixture-billing-owner");
+    if (endpoint.pathname.endsWith("/owner-access")) {
+      return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    }
+    if (endpoint.pathname.endsWith("/regional-payment-evidence")) {
+      return route.fulfill({ json: { payments: [], hasOlderPayments: false } });
+    }
+    assert.equal(endpoint.pathname, "/api/staging-website-qa/usage/fixture", "Regional QA must remain independent of legacy billing");
+    assert.deepEqual(Object.fromEntries(endpoint.searchParams), { from: "2026-11-28", to: "2026-12-27" });
+    if (!authorized) return route.fulfill({ status: 403 });
+    const measured = sample === "measured";
+    return route.fulfill({ json: { from: "2026-11-28", to: "2026-12-27",
+      consumedCredits: "0.495", matchedCredits: "0.495", aiConversations: measured ? 10 : 1,
+      aiReplies: measured ? 11 : 1, averageCredits: measured ? "0.05" : null, sampleStatus: sample } });
+  });
+
+  await page.goto(url);
+  const panel = page.getByRole("region", { name: "Website credit usage" });
+  await panel.getByText("0.495 settled credits used").waitFor();
+  await panel.getByText("Not enough verified Website conversations to calculate an average yet.").waitFor();
+  await page.getByText("No verified regional Test Mode payments yet.").waitFor();
+  assert.doesNotMatch(await panel.innerText(), /\b(?:tokens?|Groq|expenditure|provider)\b/i);
+  sample = "measured";
+  await panel.getByRole("button", { name: "Refresh Website usage" }).click();
+  await panel.getByText("Average 0.05 credits per Website AI conversation").waitFor();
+  authorized = false;
+  await panel.getByRole("button", { name: "Refresh Website usage" }).click();
+  await page.getByText("The workspace owner manages billing.").waitFor();
+  assert.equal(await panel.count(), 0);
+  assert.equal(await page.getByRole("region", { name: "Regional Test Mode payments" }).count(), 0);
+});
+
+test("regional Website usage quietly hides an unavailable route and rejects internal fields", { timeout: 30000 }, async t => {
+  const { page, url } = await openFixture(t, { regionalWebsiteUsage: true });
+  let status = 404;
+  const read = Promise.withResolvers();
+  await page.route("**/api/**", route => {
+    const endpoint = new URL(route.request().url());
+    if (endpoint.pathname.endsWith("/owner-access")) {
+      return route.fulfill({ json: { billingMode: "regional-inr-qa" } });
+    }
+    assert.equal(endpoint.pathname, "/api/staging-website-qa/usage/fixture");
+    if (status === 404) {
+      read.resolve();
+      return route.fulfill({ status });
+    }
+    return route.fulfill({ json: { ...Object.fromEntries(endpoint.searchParams), consumedCredits: "0.045",
+      matchedCredits: "0.045", aiConversations: 1, aiReplies: 1, averageCredits: null,
+      sampleStatus: "insufficient", internalCost: "private-source-value" } });
+  });
+
+  const response = page.waitForResponse(result => result.url().includes("/api/staging-website-qa/usage/"));
+  await page.goto(url);
+  await read.promise;
+  await response;
+  const panel = page.getByRole("region", { name: "Website credit usage" });
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("heading", { name: "India billing · Test Mode" }).count(), 1);
+  await page.getByRole("region", { name: "Regional Test Mode payments" }).waitFor({ state: "hidden" });
+
+  status = 200;
+  await page.reload();
+  await panel.getByRole("alert").filter({ hasText: "Could not verify Website usage." }).waitFor();
+  assert.equal(await panel.getByText(/settled credits/).count(), 0);
+  assert.doesNotMatch(await page.locator("body").innerText(), /private-source-value/);
 });

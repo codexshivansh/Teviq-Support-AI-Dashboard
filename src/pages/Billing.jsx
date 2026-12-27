@@ -12,6 +12,7 @@ import { RegionalMandateConsent } from '../components/RegionalMandateConsent';
 import { RegionalPaymentEvidence } from '../components/RegionalPaymentEvidence';
 import { RegionalSpendingCaps } from '../components/RegionalSpendingCaps';
 import { RegionalPrepaidBalance } from '../components/RegionalPrepaidBalance';
+import { RegionalWebsiteUsage } from '../components/RegionalWebsiteUsage';
 import { CreditSubscriptionPaymentMethod } from '../components/CreditSubscriptionPaymentMethod';
 import { PaidUpgradePanel } from '../components/PaidUpgradePanel';
 import { loadCheckout } from '../lib/razorpayCheckout';
@@ -122,6 +123,10 @@ function RegionalQaBilling({ brandId, onOwnerAccessDenied }) {
       <RegionalMandateConsent brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {import.meta.env.VITE_REGIONAL_PREPAID_BALANCE_TEST_ENABLED === 'true' &&
       <RegionalPrepaidBalance brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
+    {import.meta.env.VITE_REGIONAL_WEBSITE_USAGE_TEST_ENABLED === 'true' &&
+      <RegionalWebsiteUsage brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
+    {import.meta.env.VITE_REGIONAL_PAID_HISTORY_TEST_ENABLED === 'true' &&
+      <RegionalPaymentEvidence brandId={brandId} onOwnerAccessDenied={onOwnerAccessDenied} />}
   </section>;
 }
 
