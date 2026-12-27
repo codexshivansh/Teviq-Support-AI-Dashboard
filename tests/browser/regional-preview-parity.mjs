@@ -32,7 +32,7 @@ async function openFrontend(t, root, extraEnv) {
   return server.resolvedUrls.local[0];
 }
 
-test("website, owner dashboard and official Brain agree on the staged regional preview", { timeout: 30000 }, async t => {
+test("the owner Dashboard and Brain use the same regional catalog and the protected Website fails closed", { timeout: 30000 }, async t => {
   const { TEVIQ_BACKEND_WORKTREE: backendRoot, TEVIQ_SITE_WORKTREE: siteRoot } = process.env;
   assert.ok(backendRoot && siteRoot, "Supply both local staging worktree paths");
   const require = createRequire(resolve(backendRoot, "package.json"));
@@ -109,15 +109,15 @@ test("website, owner dashboard and official Brain agree on the staged regional p
   ]);
   const sitePricing = site.locator("#pricing");
   const ownerPricing = dashboard.getByRole("region", { name: "Regional credit pricing preview" });
-  for (const [page, pricing] of [[site, sitePricing], [dashboard, ownerPricing]]) {
-    for (const amount of priceLabels) await pricing.getByText(amount, { exact: false }).first().waitFor({ timeout: 8000 });
-    const copy = await pricing.innerText();
-    assert.match(copy, /Website[\s\S]*WhatsApp[\s\S]*Instagram/);
-    assert.match(copy, /checkout.*unavailable/i);
-    assert.equal(await pricing.getByRole("button").count(), 0);
-    assert.equal(await pricing.locator("a[href*='checkout'], a[href*='/billing']").count(), 0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  for (const amount of priceLabels) {
+    await ownerPricing.getByText(amount, { exact: false }).first().waitFor({ timeout: 8000 });
   }
+  const copy = await ownerPricing.innerText();
+  assert.match(copy, /Website[\s\S]*WhatsApp[\s\S]*Instagram/);
+  assert.match(copy, /checkout.*unavailable/i);
+  assert.equal(await ownerPricing.getByRole("button").count(), 0);
+  assert.equal(await ownerPricing.locator("a[href*='checkout'], a[href*='/billing']").count(), 0);
+  assert.equal(await dashboard.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   const indiaCard = ownerPricing.getByRole("article").filter({
     has: dashboard.getByRole("heading", { name: "India", exact: true })
   });
@@ -126,6 +126,12 @@ test("website, owner dashboard and official Brain agree on the staged regional p
   });
   assert.match(await indiaCard.innerText(), /6 hours.*66–72 hours.*72 hours after setup/);
   assert.match(await usdCard.innerText(), /6 hours.*72 hours.*78 hours after setup/);
+  // The protected Website Preview still requires historical aggregate trial terms.
+  // It must hide prices when it cannot interpret the current regional response.
+  await sitePricing.getByText("Regional pricing is temporarily unavailable.").waitFor({ timeout: 8000 });
+  for (const amount of priceLabels) {
+    assert.equal(await sitePricing.getByText(amount, { exact: false }).count(), 0);
+  }
   assert.deepEqual(catalogReaders, origins, "Both consumers must read the same real staging preview response");
 
   process.env.REGIONAL_CREDIT_OFFER_PREVIEW_TEST_ENABLED = "false";
