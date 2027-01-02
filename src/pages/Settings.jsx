@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, Instagram, Loader2, MessageCircle, Palette, Phone, Store, Unplug, X } from "lucide-react";
+import { InstagramConnectDialog } from "../components/InstagramConnectDialog";
 import { PageHeader } from "../components/PageHeader";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
@@ -48,6 +49,7 @@ export function Settings({ brandId, onBrandChange }) {
   const [supportEditing, setSupportEditing] = useState(false);
   const [supportSnapshot, setSupportSnapshot] = useState(null);
   const [customizationOpen, setCustomizationOpen] = useState(false);
+  const [instagramConnectOpen, setInstagramConnectOpen] = useState(false);
   const [instagramStatus, setInstagramStatus] = useState(null);
   const [instagramLoading, setInstagramLoading] = useState(true);
   const [instagramBusy, setInstagramBusy] = useState(false);
@@ -120,6 +122,9 @@ export function Settings({ brandId, onBrandChange }) {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("instagram");
     if (!result) return;
+    if (window.opener) {
+      window.opener.postMessage({ type: "teviq-instagram-result", result, code: params.get("code") }, window.location.origin);
+    }
     setInstagramNotice(result === "connected"
       ? { type: "success", message: "Instagram account connected. Webhook setup and a live message test are still required." }
       : { type: "error", message: "Instagram could not be connected. Please retry or check the server configuration." });
@@ -129,17 +134,15 @@ export function Settings({ brandId, onBrandChange }) {
     window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   }, []);
 
-  async function connectInstagram() {
-    setInstagramBusy(true);
-    setInstagramError("");
-    try {
-      const result = await api.startInstagramConnection(brandId);
-      window.location.assign(result.authorizationUrl);
-    } catch (err) {
-      setInstagramError(err.message);
-      setInstagramBusy(false);
-    }
+  function connectInstagram() {
+    if (!isDemoSession) setInstagramConnectOpen(true);
   }
+
+  const instagramConnected = useCallback(status => {
+    setInstagramStatus(status);
+    setInstagramConnectOpen(false);
+    setInstagramNotice({ type: "success", message: `Connected to @${status.connection.username}.` });
+  }, []);
 
   async function disconnectInstagram() {
     if (!instagramDisconnectConfirm) return;
@@ -425,6 +428,7 @@ export function Settings({ brandId, onBrandChange }) {
             {whatsappError ? <p className="mt-3 text-sm font-medium text-rose-600">{whatsappError}</p> : null}
           </Card>
 
+          {instagramConnectOpen && !isDemoSession ? <InstagramConnectDialog key={brandId} brandId={brandId} onClose={() => setInstagramConnectOpen(false)} onConnected={instagramConnected} /> : null}
           <Card>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex items-start gap-3">
