@@ -6,7 +6,7 @@ import { verifiedInrMandateSetup } from '../lib/inrMandateSetup';
 import { api } from '../services/api';
 
 const displayTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'long', timeZone: 'Asia/Kolkata' });
-export function InrMandateCheckout({ brandId, reviewId, onOwnerAccessDenied }) {
+export function InrMandateCheckout({ brandId, reviewId, offerTerms, onOwnerAccessDenied }) {
   const scopeRef = useCheckoutLifecycle(brandId);
   const pending = useRef(null);
   const [setup, setSetup] = useState(null);
@@ -27,7 +27,7 @@ export function InrMandateCheckout({ brandId, reviewId, onOwnerAccessDenied }) {
       const requestId = getBillingAttemptId(`teviq:inr-mandate:${brandId}:${reviewId}`);
       if (openCheckout) await loadCheckout();
       if (controller.signal.aborted || !scope.active) throw new Error('Mandate setup timed out');
-      const verified = verifiedInrMandateSetup(await api.setupInrMandate(brandId, reviewId, requestId, controller.signal));
+      const verified = verifiedInrMandateSetup(await api.setupInrMandate(brandId, reviewId, requestId, controller.signal), Date.now(), offerTerms);
       if (!verified || controller.signal.aborted || !scope.active) throw new Error('Mandate setup could not be verified');
       setSetup(verified);
       if (!openCheckout) return;
