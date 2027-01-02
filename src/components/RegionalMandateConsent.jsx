@@ -3,41 +3,7 @@ import { startWorkspaceAccessCheck } from '../lib/workspaceAccessCheck';
 import { api } from '../services/api';
 import { InrMandateCheckout } from './InrMandateCheckout';
 
-const channels = ['widget', 'whatsapp', 'instagram'];
-const versions = { INR: 'credit-subscription-inr-v2', USD: 'credit-subscription-usd-v1' };
-const consentFields = [
-  'consentVersion', 'reviewId', 'countryCode', 'countryPolicyVersion', 'priceVersion', 'currency',
-  'netMinor', 'taxMinor', 'totalMinor', 'authorizationMinor', 'billingInterval', 'billingIntervalCount',
-  'monthlyCredits', 'channels', 'authorizationWindowHours',
-  'firstDebitHoursFromSetup', 'validUntil'
-];
-const versionPattern = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
-const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-function reviewedTerms(response) {
-  const terms = response?.terms;
-  const isInrV2 = terms?.consentVersion === 'regional-mandate-inr-72h-v2';
-  const timingFields = isInrV2 ? ['minimumTrialHoursFromVerifiedAuthorization', 'maximumTrialHoursFromVerifiedAuthorization']
-    : ['trialHoursFromVerifiedAuthorization'];
-  const expectedFields = [...consentFields, ...timingFields];
-  if (response?.checkoutAvailable !== false || !terms ||
-      Object.keys(terms).length !== expectedFields.length || !expectedFields.every(field => Object.hasOwn(terms, field)) ||
-      (!isInrV2 && terms.consentVersion !== 'regional-mandate-v1') || !uuidPattern.test(terms.reviewId) ||
-      !/^[A-Z]{2}$/.test(terms.countryCode) || !versionPattern.test(terms.countryPolicyVersion) ||
-      terms.currency !== (terms.countryCode === 'IN' ? 'INR' : 'USD') ||
-      terms.priceVersion !== versions[terms.currency] ||
-      ![terms.netMinor, terms.taxMinor, terms.totalMinor, terms.authorizationMinor].every(Number.isSafeInteger) ||
-      terms.netMinor <= 0 || terms.taxMinor < 0 || terms.totalMinor !== terms.netMinor + terms.taxMinor ||
-      terms.authorizationMinor <= 0 || terms.billingInterval !== 'month' || terms.billingIntervalCount !== 1 ||
-      terms.monthlyCredits !== 1000 || !Array.isArray(terms.channels) || terms.channels.length !== channels.length ||
-      !channels.every(channel => terms.channels.includes(channel)) || terms.authorizationWindowHours !== 6 ||
-      (isInrV2 ? (terms.countryCode !== 'IN' || terms.countryPolicyVersion !== 'india-billing-country-v1' ||
-        terms.totalMinor !== 99900 || terms.taxMinor !== 0 || terms.minimumTrialHoursFromVerifiedAuthorization !== 66 ||
-        terms.maximumTrialHoursFromVerifiedAuthorization !== 72 || terms.firstDebitHoursFromSetup !== 72)
-        : (terms.trialHoursFromVerifiedAuthorization !== 72 || terms.firstDebitHoursFromSetup !== 78)) ||
-      typeof terms.validUntil !== 'string' || !(Date.parse(terms.validUntil) > Date.now())) return null;
-  return terms;
-}
+import { reviewedTerms } from '../lib/regionalMandateTerms';
 
 export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
   const [terms, setTerms] = useState(null);
@@ -149,7 +115,9 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
 
   if (!terms && !notice) return null;
 
-  const isInrV2 = terms?.consentVersion === 'regional-mandate-inr-72h-v2';
+  const isOffer = terms?.consentVersion === 'regional-mandate-inr-offer-v3';
+  const isInrV2 = isOffer || terms?.consentVersion === 'regional-mandate-inr-72h-v2';
+  const offerTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'long', timeZone: 'Asia/Kolkata' });
   const expires = terms && new Intl.DateTimeFormat(undefined, {
     year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
   }).format(Date.parse(terms.validUntil));
@@ -169,7 +137,14 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
       <p className="text-sm">{isInrV2
         ? 'Includes 1,000 monthly credits. Each credit represents 1,000 tokens.'
         : 'Includes 1,000 monthly credits and Website, WhatsApp and Instagram. Each credit represents 1,000 tokens. External messaging charges may apply.'}</p>
-      <p className="text-sm">{isInrV2
+      {isOffer && <dl className="space-y-2 text-sm">
+        <div><dt>Offer recorded</dt><dd><time dateTime={terms.offerAt}>{offerTime.format(Date.parse(terms.offerAt))}</time></dd></div>
+        <div><dt>Authorize before (IST)</dt><dd><time dateTime={terms.authorizationBefore}>{offerTime.format(Date.parse(terms.authorizationBefore))}</time></dd></div>
+        <div><dt>First ₹999 monthly debit (IST)</dt><dd><time dateTime={terms.firstDebitAt}>{offerTime.format(Date.parse(terms.firstDebitAt))}</time></dd></div>
+      </dl>}
+      <p className="text-sm">{isOffer
+        ? 'Includes 500 trial credits. Trial access starts only after authorization is verified and access is ready, with at least 66 usable hours before the displayed first debit. Late activation requires reconciliation; your trial is not shortened.'
+        : isInrV2
         ? 'Authorize AutoPay within six hours of setup. Your free trial starts after verified authorization and lasts 66 to 72 hours. The first ₹999 monthly debit is scheduled 72 hours after setup.'
         : 'Authorize AutoPay within six hours of setup for 72 hours of trial access from verified authorization. The first monthly debit is scheduled 78 hours after setup.'}</p>
       {!accepted && <p className="text-sm text-muted">Terms expire <time dateTime={terms.validUntil}>{expires}</time>.</p>}
@@ -188,7 +163,7 @@ export function RegionalMandateConsent({ brandId, onOwnerAccessDenied }) {
       </>}
     </form>}
     {isInrV2 && accepted && setupAvailable &&
-      <InrMandateCheckout key={terms.reviewId} brandId={brandId} reviewId={terms.reviewId} onOwnerAccessDenied={onOwnerAccessDenied} />}
+      <InrMandateCheckout key={terms.reviewId} brandId={brandId} reviewId={terms.reviewId} offerTerms={isOffer ? terms : undefined} onOwnerAccessDenied={onOwnerAccessDenied} />}
     {notice && <p role="alert" className="text-sm">{notice}</p>}
     {!terms && <button type="button" className="rounded-xl border border-line px-4 py-2 text-sm" onClick={reload}>
       Load reviewed terms
