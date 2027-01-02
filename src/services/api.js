@@ -843,11 +843,11 @@ export const api = {
   getInstagramStatus(brandId) {
     return request(`/api/instagram/${brandId}/status`, { requiresAuth: true });
   },
-  startInstagramConnection(brandId) {
+  startInstagramConnection(brandId, expectedUsername) {
     return request(`/api/instagram/${brandId}/connect`, {
       requiresAuth: true,
       method: "POST",
-      body: JSON.stringify({ returnPath: "/settings" })
+      body: JSON.stringify({ returnPath: "/settings", expectedUsername })
     });
   },
   disconnectInstagram(brandId) {
