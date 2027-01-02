@@ -42,4 +42,3 @@ export function reviewedTerms(response, now = Date.now()) {
   }
   return terms;
 }
-
